@@ -61,6 +61,15 @@ Page({
     const key = e.currentTarget.dataset.key;
     const it = (this._items || []).filter((x) => x.key === key)[0];
     if (!it || it.got) return;
+    // 所有删除操作都要二次确认
+    const ok = await new Promise((r) =>
+      wx.showModal({
+        title: "移出心愿单",
+        content: `从心愿单移除「${it.name}」？`,
+        success: (x) => r(!!x.confirm),
+      })
+    );
+    if (!ok) return;
     const wishes = (this._meta.wishes || []).filter(
       (w) => !(String((w && w.name) || "").trim() === it.name && wl.dateOf(w) === it.date)
     );

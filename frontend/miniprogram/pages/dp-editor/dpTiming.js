@@ -125,15 +125,17 @@ function stopTimers(page) {
   page._tickTimer = null;
 }
 
-// 补录：手工修正开始/完成时间。用可编辑弹窗收 HH:MM，按计划当天构造本地时间戳。
-// 不引新的日期时间组件，避免低端基础库兼容问题；跨天场景由提示引导用户改日期。
+// 修改开始 / 完成时间：已完成的任务也能随时改（用户 2026-11-14 要求）。
+// 用可编辑弹窗收 HH:MM，按计划当天构造本地时间戳；改完由 apply() 走原子事务，
+// 事件 append-only 追加一条 manual，耗时从新时刻自动重算，不删历史。
 function manual(page, index, field) {
   const t = page.data.tasks[index];
   if (!t) return;
-  const label = field === "started_at" ? "开始" : "完成";
+  const isStart = field === "started_at";
+  const label = isStart ? "开始" : "完成";
   const cur = t[field] ? timing.fmtClock(t[field]) : timing.fmtClock(store.stamp());
   wx.showModal({
-    title: `补录${label}时间`,
+    title: `设置${label}时间`,
     content: cur,
     editable: true,
     placeholderText: "如 18:30（按计划当天）",
@@ -153,10 +155,19 @@ function manual(page, index, field) {
         Number(m[2]),
         0
       ).getTime();
+      // 时间先后校验：完成不能早于开始，开始不能晚于完成
+      if (!isStart && t.started_at && at < t.started_at) {
+        wx.showToast({ title: "完成时间不能早于开始", icon: "none" });
+        return;
+      }
+      if (isStart && t.finished_at && at > t.finished_at) {
+        wx.showToast({ title: "开始时间不能晚于完成", icon: "none" });
+        return;
+      }
       const patch = { [field]: at };
-      apply(page, index, timing.ACTION.MANUAL, patch);
+      if (!apply(page, index, timing.ACTION.MANUAL, patch)) return;
       page.syncSheet();
-      wx.showToast({ title: "已补录", icon: "success" });
+      wx.showToast({ title: `已修改${label}时间`, icon: "success" });
     },
   });
 }

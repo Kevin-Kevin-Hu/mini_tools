@@ -125,7 +125,12 @@
         <text class="ti-emoji">{{item.icon}}</text>
       </view>
       <view class="task-main">
-        <view class="v-title {{item.isDone ? 'v-done' : ''}}">{{item.title || '（未命名任务）'}}</view>
+        <view class="v-head">
+          <view class="v-title {{item.isDone ? 'v-done' : ''}}">{{item.title || '（未命名任务）'}}</view>
+          <!-- 标题旁的低调小按钮：能看到但不抢眼 -->
+          <view class="v-mini" data-i="{{index}}" hover-class="v-mini-hover" catch:tap="openSheet">✎</view>
+          <view class="v-mini v-mini-del" data-i="{{index}}" hover-class="v-mini-hover" catch:tap="delTask">✕</view>
+        </view>
         <view class="v-detail" wx:if="{{item.detail}}">{{item.detail}}</view>
         <view class="t-line">
           <text class="status-tag st-{{item.actCls}}">{{item.statusLabel}}</text>
@@ -211,10 +216,10 @@
             <view wx:if="{{sheetTiming.canUndoStart}}" class="act" hover-class="act-hover" bind:tap="undoStart">撤销开始</view>
             <view wx:if="{{sheetTiming.canFinishDirect}}" class="act" hover-class="act-hover" bind:tap="finishDirect">直接完成（未计时）</view>
             <view wx:if="{{sheetTiming.canUndoFinish}}" class="act" hover-class="act-hover" bind:tap="undoFinish">撤销完成</view>
-            <view wx:if="{{sheetTiming.canManualStart}}" class="act" hover-class="act-hover" bind:tap="manualStart">补录开始</view>
-            <view wx:if="{{sheetTiming.canManualFinish}}" class="act" hover-class="act-hover" bind:tap="manualFinish">补录完成</view>
+            <view wx:if="{{sheetTiming.canManualStart}}" class="act" hover-class="act-hover" bind:tap="manualStart">{{sheetTiming.manualStartLabel}}</view>
+            <view wx:if="{{sheetTiming.canManualFinish}}" class="act" hover-class="act-hover" bind:tap="manualFinish">{{sheetTiming.manualFinishLabel}}</view>
           </view>
-          <view class="tm-note">开始 / 完成时间由系统记录，仅忘点时可补录</view>
+          <view class="tm-note">已完成任务也可修改开始 / 完成时间，耗时会自动重算</view>
         </view>
 
         <view class="ctl">

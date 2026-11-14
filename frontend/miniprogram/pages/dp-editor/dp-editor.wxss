@@ -557,6 +557,38 @@
   font-weight: 700;
   color: #1f2733;
 }
+/* 标题行：右侧两个低调小按钮（编辑 / 删除），能看到但不抢眼 */
+.v-head {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+}
+.v-head .v-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.v-mini {
+  flex: 0 0 auto;
+  width: 40rpx;
+  height: 40rpx;
+  line-height: 38rpx;
+  text-align: center;
+  font-size: 24rpx;
+  color: #a9b2c0;
+  background: #fafbfd;
+  border: 1rpx solid #e7ebf1;
+  border-radius: 9rpx;
+}
+.v-mini-del {
+  color: #b7a6a6;
+}
+.v-mini-hover {
+  background: #eef2f8;
+  color: #5b6577;
+}
 /* 完成态：勾选圈（查看态，放在卡片右侧，竖排居中更顺手） */
 .done-btn {
   width: 46rpx;

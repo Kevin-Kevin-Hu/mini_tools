@@ -25,6 +25,9 @@ function timingInfo(t, now) {
     canUndoFinish: s === timing.STATUS.DONE,
     canManualStart: s !== timing.STATUS.PENDING,
     canManualFinish: s === timing.STATUS.DONE,
+    // 已记录过时间就是「改」，没记录过才是「补录」——已完成任务随时可改时刻
+    manualStartLabel: t.started_at ? "改开始时间" : "补录开始",
+    manualFinishLabel: t.finished_at ? "改完成时间" : "补录完成",
     // 忘点「开始」也能直接完成：记为「未计时完成」，之后可补录开始时间
     canFinishDirect: s === timing.STATUS.PENDING,
     isDone: s === timing.STATUS.DONE,
@@ -178,10 +181,11 @@ function dup(page, e) {
   taskOps.dup(page, e);
   closePanel(page);
 }
-function remove(page, e) {
+async function remove(page, e) {
   if (page._sheetIsNew) return closePanel(page); // 新建时「删除」等价于取消
-  taskOps.remove(page, e);
-  closePanel(page);
+  // 删除必须二次确认；取消时浮层保持打开，别把用户正在编辑的内容关掉
+  const ok = await taskOps.removeWithConfirm(page, e);
+  if (ok) closePanel(page);
 }
 // 「插入」也是新建：走同一套草稿态，取消不产生空标题任务，保存时才落到 i+1
 function insertBelow(page, e) {

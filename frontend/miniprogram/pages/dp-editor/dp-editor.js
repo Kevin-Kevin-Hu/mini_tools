@@ -264,7 +264,8 @@ Page({
     taskOps.dup(this, e);
   },
   delTask(e) {
-    taskOps.remove(this, e);
+    // 卡片标题旁的小删除按钮：统一走二次确认
+    return taskOps.removeWithConfirm(this, e);
   },
   moveTask(e) {
     taskOps.move(this, e);

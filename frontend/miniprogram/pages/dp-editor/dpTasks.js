@@ -53,6 +53,24 @@ function remove(page, e) {
   page.scheduleSave();
 }
 
+// 所有「删除任务」的 UI 入口都必须走这里：先二次确认，取消就什么都不做。
+// 直接调 remove() 仅限内部（测试/程序化调用），避免弹窗反复出现。
+async function removeWithConfirm(page, e) {
+  const i = Number(e.currentTarget.dataset.i);
+  if (!(i >= 0 && i < page.data.tasks.length)) return false;
+  const t = page.data.tasks[i];
+  const ok = await new Promise((r) =>
+    wx.showModal({
+      title: "删除任务",
+      content: `删除「${t.title || "未命名任务"}」？删除后不可恢复。`,
+      success: (x) => r(!!x.confirm),
+    })
+  );
+  if (!ok) return false;
+  remove(page, e);
+  return true;
+}
+
 // ↑↓ 上下移动一位（与长按拖动互补：拖动见 dpDrag.js）
 function move(page, e) {
   const i = Number(e.currentTarget.dataset.i);
@@ -68,4 +86,4 @@ function move(page, e) {
   page.scheduleSave();
 }
 
-module.exports = { insert, addCustom, addCommon, freshCopy, dup, remove, move };
+module.exports = { insert, addCustom, addCommon, freshCopy, dup, remove, removeWithConfirm, move };
