@@ -81,7 +81,10 @@ test("genProblems：两类题型都出现，且绝不出现整条翻左的 ____ 
       assert.ok(/= \d+$/.test(it.line), "缺数未知：等号右应为结果数字");
       assert.ok(it.blankIndex >= 0 && it.blankIndex < it.nums.length);
       // 解出的完整算式仍合法（空白填回原数后 validate 通过）
-      assert.strictEqual(calc.validate({ nums: it.nums, ops: it.ops, result: it.answer }, 20), null);
+      assert.strictEqual(
+        calc.validate({ nums: it.nums, ops: it.ops, result: it.answer }, 20),
+        null
+      );
     }
   }
   assert.ok(hasResult, "应出现结果未知题");

@@ -1,13 +1,93 @@
 // ============================================================
-// daily_plan 核心纯逻辑 —— CommonJS 移植版
-// 源文件: frontend/src/tools/dailyPlanLogic.js（函数一一对应，改逻辑请两边同步）
+// daily_plan 核心纯逻辑 —— 小程序主线自用（网页端已停止维护，无需两边同步）
+// 任务计时（三态状态机 / 事件 / 老数据迁移）见 utils/taskTiming.js。
 // ============================================================
+const timing = require("./taskTiming");
 
 const KIND_LABEL = { task: "任务", break: "休息", meal: "用餐" };
 
 // 科目标签：语文 / 数学 / 英语。仅对 kind=task 的学习任务有意义；
 // 休息/用餐不计入科目统计。取值固定这三个，外加「未分类」兜底。
 const SUBJECTS = ["语文", "数学", "英语"];
+
+// 任务分类：学习 / 兴趣 / 生活。只是个标签（区别于 SUBJECTS 管时长统计），
+// 用于给孩子区分任务性质，如「兴趣」的画画、乐高。与 subject 并存、语义不同。
+const CATEGORIES = ["学习", "兴趣", "生活"];
+
+// 完成任务奖励的默认星星数（2026-11-14 用户拍板：由 4 改为 1）
+// 只影响新建任务 / 无 reward 字段的常用任务；已有任务与老数据保持不变。
+const DEFAULT_REWARD = 1;
+
+// 任务「可爱图片」：用 emoji 充当 avatar，无需打包图片资源，天然适配小程序/打印。
+// 每个头像自带专属粉彩底色，凑成一套 20 个可爱 avatar，编辑页可替换。
+const AVATARS = [
+  { icon: "📖", bg: "#eaf1ff" },
+  { icon: "✏️", bg: "#fdf3e2" },
+  { icon: "🔢", bg: "#e8f4fd" },
+  { icon: "🔤", bg: "#f3ecfe" },
+  { icon: "📚", bg: "#e9f7f2" },
+  { icon: "🎨", bg: "#fdeaf2" },
+  { icon: "🎹", bg: "#efe9fe" },
+  { icon: "🎵", bg: "#e3f2fd" },
+  { icon: "⚽", bg: "#eafaf1" },
+  { icon: "🏀", bg: "#fdf0e2" },
+  { icon: "🏊", bg: "#e5f6fc" },
+  { icon: "🧩", bg: "#fff7e0" },
+  { icon: "🔬", bg: "#e6f7ef" },
+  { icon: "🌟", bg: "#fff4d6" },
+  { icon: "🌈", bg: "#fdeaf6" },
+  { icon: "🐱", bg: "#fff3d9" },
+  { icon: "🐰", bg: "#fce8f0" },
+  { icon: "🦊", bg: "#fdeade" },
+  { icon: "🐼", bg: "#eef1f6" },
+  { icon: "🚀", bg: "#e8ecfe" },
+];
+
+// 由 icon 找完整 avatar（icon+bg）；不在预置列表的老数据/脏数据回退 🌟。
+function avatarOf(icon) {
+  return AVATARS.filter((a) => a.icon === icon)[0] || { icon: "🌟", bg: "#fff4d6" };
+}
+
+// 头像选择面板的数据：预置头像 + 当前选中标记（WXML 不方便写比较表达式，统一预算好）
+function avatarOptions(icon) {
+  const cur = icon || "🌟";
+  return AVATARS.map((a) => ({ ic: a.icon, bg: a.bg, on: a.icon === cur }));
+}
+
+// 孩子头像：只取「脸」类 emoji（和任务图标那些物什区分开），头像页可替换。
+// 存在 child_users.meta.avatar 里，无需新字段/迁移。
+const CHILD_AVATARS = [
+  "👧",
+  "👦",
+  "🧒",
+  "👶",
+  "🐱",
+  "🐰",
+  "🐻",
+  "🦊",
+  "🐼",
+  "🐨",
+  "🐯",
+  "🦁",
+  "🐸",
+  "🐵",
+  "🦄",
+  "🐧",
+];
+
+// 没设过头像时，按名字稳定地挑一个（同名永远同一个，不会每次刷新都变）
+function childAvatarOf(name) {
+  const s = String(name || "");
+  if (!s) return CHILD_AVATARS[0];
+  let sum = 0;
+  for (const ch of s) sum += ch.codePointAt(0);
+  return CHILD_AVATARS[sum % CHILD_AVATARS.length];
+}
+
+// 按科目挑一个默认图标；非语数英/缺省回退 🌟
+function defaultIconFor(subject) {
+  return { 语文: "📖", 数学: "🔢", 英语: "🔤" }[subject] || "🌟";
+}
 
 const PRESETS = [
   { kind: "break", title: "休息", detail: "", duration_min: 20, rest_after_min: 0, is_preset: 1 },
@@ -17,16 +97,23 @@ const PRESETS = [
 
 const DEFAULT_REST = 20;
 
+// duration_min = 预计时长（创建时填）；实际用时由计时事件派生，不存在任务定义里。
+// rest_after_min / first_start 属「隐藏保留」字段：数据仍在、UI 不再编辑/展示，随时可回退。
 function blankTask() {
   return {
     kind: "task",
     title: "",
     detail: "",
     subject: "语文",
+    category: "学习",
+    reward: DEFAULT_REWARD,
+    icon: defaultIconFor("语文"),
     duration_min: 45,
     rest_after_min: DEFAULT_REST,
     is_preset: 0,
     done: 0,
+    tid: timing.newTid(),
+    ...timing.freshFields(),
   };
 }
 
@@ -36,10 +123,15 @@ function fromCommon(c) {
     title: c.title || "",
     detail: c.detail || "",
     subject: c.subject || "语文",
+    category: c.category || "学习",
+    reward: c.reward || DEFAULT_REWARD,
+    icon: c.icon || defaultIconFor(c.subject || "语文"),
     duration_min: c.duration_min || 30,
     rest_after_min: c.kind === "task" ? DEFAULT_REST : 0,
     is_preset: 0,
     done: 0,
+    tid: timing.newTid(),
+    ...timing.freshFields(),
   };
 }
 
@@ -56,9 +148,33 @@ function subjectMinutes(tasks) {
   return sums;
 }
 
-// 统计已完成任务数（done 为真即算；缺省/脏数据按未完成处理）
+// 按科目汇总「实际用时」（分钟，仅任务计入，未计时/脏数据按 0）。
+// 与 subjectMinutes（预计时长）并列，统计卡同时展示两个口径。
+function subjectActualMinutes(tasks, now) {
+  const sums = { 语文: 0, 数学: 0, 英语: 0, 未分类: 0 };
+  (tasks || []).forEach((t) => {
+    if (!t || t.kind !== "task") return;
+    const s = t.subject && SUBJECTS.indexOf(t.subject) >= 0 ? t.subject : "未分类";
+    sums[s] += timing.elapsedMinutes(t, now) || 0;
+  });
+  return sums;
+}
+
+// 统计已完成任务数。优先看三态 status，兼容只有 done 影子字段的老数据。
+// 日期条 ✓ / 计划列表 / 打印绿√ 都走这里，改任务模型时不必逐个改。
 function doneCount(tasks) {
-  return (tasks || []).filter((t) => t && t.done).length;
+  return (tasks || []).filter(
+    (t) => t && (timing.normalizeStatus(t) === timing.STATUS.DONE || t.done)
+  ).length;
+}
+
+// 打卡结算：把任务 done 从 oldDone 翻到对面时，应加减的星星数。
+// 完成（0→1）加 reward；取消（1→0）扣 reward；reward 取非负数。
+// 抽成纯函数便于单测；UI 层 toggleDone / 改已完成任务的 reward 都复用它。
+function rewardDeltaOnToggle(oldDone, reward) {
+  const r = Math.max(0, Number(reward) || 0);
+  if (r === 0) return 0; // 避免返回 -0（Object.is(-0,0) 为 false，单测会挂）
+  return oldDone ? -r : r;
 }
 
 function parseTimeToMin(t) {
@@ -154,15 +270,47 @@ function addDays(dateStr, n) {
   return `${y}-${mo}-${day}`;
 }
 
+// 星期几的序号：周一=0 … 周日=6；非法日期返回 -1。
+// 顶部「本周日期条」要靠它算这天所在周的周一。同样走 UTC，避免时区把日子挪一天。
+function weekdayIndex(dateStr) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateStr || "").trim());
+  if (!m) return -1;
+  const y = Number(m[1]);
+  const mo = Number(m[2]) - 1;
+  const day = Number(m[3]);
+  const d = new Date(Date.UTC(y, mo, day));
+  if (Number.isNaN(d.getTime())) return -1;
+  if (d.getUTCFullYear() !== y || d.getUTCMonth() !== mo || d.getUTCDate() !== day) return -1;
+  const g = d.getUTCDay(); // 0=周日
+  return g === 0 ? 6 : g - 1;
+}
+
+// 某天所在周的 7 天（周一 → 周日）。入参非法时回退到今天所在周，永不返回空数组。
+function weekDates(dateStr) {
+  const base = weekdayIndex(dateStr) >= 0 ? dateStr : todayStr();
+  const monday = addDays(base, -weekdayIndex(base));
+  return [0, 1, 2, 3, 4, 5, 6].map((i) => addDays(monday, i));
+}
+
 module.exports = {
   KIND_LABEL,
   SUBJECTS,
+  CATEGORIES,
+  DEFAULT_REWARD,
+  AVATARS,
+  avatarOf,
+  avatarOptions,
+  CHILD_AVATARS,
+  childAvatarOf,
+  defaultIconFor,
   PRESETS,
   DEFAULT_REST,
   blankTask,
   fromCommon,
   subjectMinutes,
+  subjectActualMinutes,
   doneCount,
+  rewardDeltaOnToggle,
   parseTimeToMin,
   minToTime,
   fmtRange,
@@ -171,4 +319,6 @@ module.exports = {
   todayStr,
   weekdayStr,
   addDays,
+  weekdayIndex,
+  weekDates,
 };

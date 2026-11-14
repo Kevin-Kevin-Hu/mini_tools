@@ -64,6 +64,7 @@
   border-radius: 20rpx;
   padding: 24rpx;
   margin: 0 24rpx 20rpx;
+  box-shadow: 0 6rpx 18rpx rgba(20, 30, 50, 0.06);
 }
 .task.k-break {
   border-left-color: #f0a93d;
@@ -76,10 +77,53 @@
 .task.viewing {
   padding: 20rpx 24rpx;
 }
+/* 卡片两栏：左信息 / 右操作。右栏靠右，消除大片空白 */
+.task-body {
+  display: flex;
+  align-items: stretch;
+  gap: 14rpx;
+}
+.task-main {
+  flex: 1;
+  min-width: 0;
+}
+.task-head {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  flex-wrap: wrap;
+}
+.task-side {
+  flex: 0 0 auto;
+  width: 64rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6rpx;
+}
+/* 编辑态右侧只放上下移，顶部对齐，贴着表头 */
+.task-side.edit-side {
+  justify-content: flex-start;
+  padding-top: 6rpx;
+}
+.side-edit {
+  margin-top: 2rpx;
+}
+.done-lbl {
+  font-size: 18rpx;
+  color: #98a2b3;
+  line-height: 1;
+}
+.done-lbl.on {
+  color: #2fa66a;
+  font-weight: 600;
+}
 .t-time {
-  font-size: 30rpx;
+  font-size: 28rpx;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .badge {
   font-size: 20rpx;
@@ -96,9 +140,393 @@
   background: #fdeaf2;
   color: #e06b9c;
 }
-.mini-acts {
+/* ---------- 头部：孩子头像 / 星星 / 本周日期条 ---------- */
+.hd {
+  padding: 24rpx 24rpx 20rpx;
+}
+.hd-row {
   display: flex;
+  align-items: center;
+  gap: 16rpx;
+}
+/* 圆形头像：emoji 撑满，右下角一个小铅笔提示可替换 */
+.ava {
+  position: relative;
+  flex: 0 0 auto;
+  width: 84rpx;
+  height: 84rpx;
+  border-radius: 50%;
+  background: #eaf1ff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: inset 0 -4rpx 10rpx rgba(47, 111, 237, 0.10);
+}
+.ava-hover {
+  opacity: 0.7;
+}
+.ava-emoji {
+  font-size: 48rpx;
+  line-height: 1;
+}
+.ava-edit {
+  position: absolute;
+  right: -4rpx;
+  bottom: -2rpx;
+  width: 26rpx;
+  height: 26rpx;
+  border-radius: 50%;
+  background: #2f6fed;
+  color: #fff;
+  font-size: 15rpx;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2rpx solid #fff;
+}
+.hd-name {
+  display: flex;
+  align-items: center;
   gap: 8rpx;
+  font-size: 34rpx;
+  font-weight: 800;
+  color: #1f2733;
+}
+.hd-caret {
+  font-size: 22rpx;
+  color: #98a2b3;
+  font-weight: 400;
+}
+/* 星星药丸：浅橙渐变底 + 橙字，压在头部右侧 */
+.starchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6rpx;
+  background: linear-gradient(135deg, #fff6d9, #ffe3a3);
+  color: #e0830c;
+  font-weight: 800;
+  font-size: 32rpx;
+  line-height: 1;
+  padding: 12rpx 24rpx;
+  border-radius: 999rpx;
+  box-shadow: 0 4rpx 12rpx rgba(232, 147, 12, 0.18);
+  font-variant-numeric: tabular-nums;
+}
+.sp-ico {
+  font-size: 28rpx;
+}
+.starchip-hover {
+  opacity: 0.7;
+}
+/* 头像选择面板 */
+.ava-panel {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14rpx;
+  margin-top: 20rpx;
+  padding: 16rpx;
+  background: #f7f9ff;
+  border-radius: 16rpx;
+}
+.ava-hint {
+  width: 100%;
+  font-size: 22rpx;
+  color: #7a8499;
+}
+.ava-opt {
+  width: 72rpx;
+  height: 72rpx;
+  border-radius: 50%;
+  background: #fff;
+  border: 1rpx solid #e3e8f0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 40rpx;
+  line-height: 1;
+  box-sizing: border-box;
+}
+.ava-opt.on {
+  border-color: #2f6fed;
+  background: #eef3fe;
+  box-shadow: 0 0 0 2rpx #2f6fed inset;
+}
+/* 可横向滚动的日期条：固定格宽让 scroll-view 能滚，右侧固定日历下拉按钮 */
+.week-row {
+  display: flex;
+  align-items: stretch;
+  gap: 12rpx;
+  margin-top: 22rpx;
+}
+.week-scroll {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+}
+/* 顶部留足 padding：scroll-view 会裁掉溢出内容，否则 ✓ 角标被削掉一半 */
+.week-inner {
+  display: inline-flex;
+  gap: 10rpx;
+  padding: 14rpx 2rpx 8rpx;
+}
+.wday {
+  position: relative;
+  flex: 0 0 84rpx;
+  width: 84rpx;
+  box-sizing: border-box;
+  border: 2rpx solid #eef1f6;
+  background: #fff;
+  border-radius: 18rpx;
+  padding: 12rpx 0 10rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2rpx;
+}
+.wday-hover {
+  opacity: 0.7;
+}
+.wd-num {
+  font-size: 30rpx;
+  font-weight: 700;
+  color: #39445c;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+.wd-lbl {
+  font-size: 18rpx;
+  color: #9aa3b5;
+  line-height: 1.2;
+}
+.wday.cur {
+  border-color: #2fa66a;
+  background: #eefaf2;
+}
+.wday.cur .wd-num,
+.wday.cur .wd-lbl {
+  color: #1e9d5c;
+}
+.wday.cur .wd-lbl {
+  font-weight: 700;
+}
+.wday.today {
+  border-color: #cfe0ff;
+  background: #f4f8ff;
+}
+.wday.today .wd-lbl {
+  color: #2f6fed;
+  font-weight: 700;
+}
+.wday.past .wd-num,
+.wday.past .wd-lbl {
+  color: #c4ccd9;
+}
+.wday.full .wd-num {
+  color: #1e9d5c;
+}
+/* 全部完成的绿色 ✓ 角标 */
+.wd-check {
+  position: absolute;
+  top: -4rpx;
+  right: -4rpx;
+  width: 26rpx;
+  height: 26rpx;
+  border-radius: 50%;
+  background: #2fa66a;
+  color: #fff;
+  font-size: 15rpx;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2rpx solid #fff;
+}
+/* 有计划但没做完：底部小圆点 */
+.wd-dot {
+  width: 8rpx;
+  height: 8rpx;
+  border-radius: 50%;
+  background: #c9d2e2;
+  margin-top: 2rpx;
+}
+/* 右侧日历下拉按钮 */
+.cal-btn {
+  flex: 0 0 auto;
+  width: 56rpx;
+  border: 2rpx solid #eef1f6;
+  background: #f8faff;
+  color: #5b6577;
+  border-radius: 18rpx;
+  font-size: 32rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.cal-btn.on {
+  background: #e8effe;
+  border-color: #cfe0ff;
+  color: #2f6fed;
+}
+/* 展开式月历：月份切换 + 7 列日期格 */
+.cal {
+  margin-top: 16rpx;
+  padding: 16rpx;
+  background: #f8faff;
+  border: 1rpx solid #e3e8f0;
+  border-radius: 18rpx;
+}
+.cal-head {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 28rpx;
+}
+.cal-nav {
+  width: 52rpx;
+  height: 52rpx;
+  border-radius: 14rpx;
+  background: #fff;
+  color: #5b6577;
+  font-size: 36rpx;
+  line-height: 48rpx;
+  text-align: center;
+}
+.cal-title {
+  font-size: 28rpx;
+  font-weight: 700;
+  color: #39445c;
+}
+.cal-weekhd {
+  display: flex;
+  margin-top: 12rpx;
+}
+.cal-weekhd text {
+  flex: 1;
+  text-align: center;
+  font-size: 20rpx;
+  color: #9aa3b5;
+}
+.cal-grid {
+  display: flex;
+  flex-wrap: wrap;
+  margin-top: 6rpx;
+}
+.cal-cell {
+  position: relative;
+  flex: 0 0 calc(100% / 7);
+  height: 70rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-size: 26rpx;
+  color: #39445c;
+  box-sizing: border-box;
+}
+.cal-cell.out {
+  color: #c4ccd9;
+}
+.cal-cell.today {
+  color: #2f6fed;
+  font-weight: 700;
+}
+.cal-cell.on {
+  background: #2fa66a;
+  color: #fff;
+  font-weight: 700;
+  border-radius: 14rpx;
+}
+.cal-dot {
+  width: 8rpx;
+  height: 8rpx;
+  border-radius: 50%;
+  background: #c9d2e2;
+  margin-top: 2rpx;
+}
+.cal-dot.done {
+  background: #2fa66a;
+}
+.cal-cell.on .cal-dot {
+  background: #fff;
+}
+/* 工具行：三个等宽按钮（打印 / 复制 / 礼物）。
+   单页模式没有「查看/编辑」可切，吸顶的初衷不存在，跟着头部卡片一起滚即可。 */
+.hd-tools {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  margin-top: 22rpx;
+}
+.tool-btn {
+  flex: 1;
+  min-width: 0;
+  padding: 14rpx 0;
+  text-align: center;
+  border-radius: 999rpx;
+  border: 1rpx solid #e3e8f0;
+  background: #f4f6fa;
+  color: #5b6577;
+  font-size: 26rpx;
+  font-weight: 600;
+  white-space: nowrap;
+  box-sizing: border-box;
+}
+.tool-btn.on {
+  background: #2f6fed;
+  border-color: #2f6fed;
+  color: #fff;
+}
+.tool-hover {
+  opacity: 0.7;
+}
+/* 复制面板：目标日期 picker + 取消/确认 */
+.copy-bar {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  margin-top: 16rpx;
+  padding: 14rpx 16rpx;
+  background: #f8faff;
+  border: 1rpx solid #e3e8f0;
+  border-radius: 18rpx;
+}
+.copy-date {
+  font-size: 26rpx;
+  font-weight: 600;
+  color: #2f6fed;
+  white-space: nowrap;
+}
+.act.primary {
+  background: #2f6fed;
+  border-color: #2f6fed;
+  color: #fff;
+}
+/* 任务分类标签（学习/兴趣/生活）+ 完成奖励星星 */
+.cat-badge {
+  font-size: 20rpx;
+  border-radius: 8rpx;
+  padding: 2rpx 12rpx;
+}
+.cat-badge.cat-study {
+  background: #eef3fe;
+  color: #2f6fed;
+}
+.cat-badge.cat-hobby {
+  background: #f3eefe;
+  color: #7a4fd6;
+}
+.cat-badge.cat-life {
+  background: #eafaf0;
+  color: #2fa66a;
+}
+.rbadge {
+  font-size: 20rpx;
+  font-weight: 700;
+  border-radius: 8rpx;
+  padding: 2rpx 12rpx;
+  background: #fff2d6;
+  color: #e8930c;
 }
 .mini-btn {
   width: 60rpx;
@@ -118,26 +546,31 @@
 .mini-btn.edit {
   background: #2f6fed;
   color: #fff;
-  font-size: 28rpx;
+  font-size: 24rpx;
+  width: 46rpx;
+  height: 46rpx;
+  border-radius: 12rpx;
 }
 .v-title {
-  margin-top: 12rpx;
+  margin-top: 4rpx;
   font-size: 32rpx;
-  font-weight: 600;
+  font-weight: 700;
+  color: #1f2733;
 }
-/* 完成态：勾选圈（查看态，任务行最左侧） */
+/* 完成态：勾选圈（查看态，放在卡片右侧，竖排居中更顺手） */
 .done-btn {
-  width: 44rpx;
-  height: 44rpx;
+  width: 46rpx;
+  height: 46rpx;
   border-radius: 50%;
   border: 3rpx solid #c4ccd9;
   background: #fff;
   color: #fff;
   font-size: 24rpx;
-  line-height: 38rpx;
+  line-height: 40rpx;
   text-align: center;
   flex: 0 0 auto;
   box-sizing: border-box;
+  box-shadow: 0 2rpx 6rpx rgba(20, 30, 50, 0.06);
 }
 .done-btn.on {
   background: #2fa66a;
@@ -162,10 +595,140 @@
   font-size: 26rpx;
   margin-top: 4rpx;
 }
-.v-meta {
-  color: #7a8499;
+/* 查看态左侧「可爱头像」：大号圆角方块 + 各 avatar 专属粉彩底（inline style 指定） */
+.task-icon {
+  position: relative;
+  flex: 0 0 auto;
+  width: 96rpx;
+  height: 96rpx;
+  border-radius: 24rpx;
+  background: #eaf1ff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: inset 0 4rpx 10rpx rgba(47, 111, 237, 0.10);
+}
+.ti-emoji {
+  font-size: 52rpx;
+  line-height: 1;
+}
+/* 完成可得星星：与标题同行。未完成 = 暗灰（还没拿到）；完成 = 点亮金色（★+N 到手） */
+.task-reward {
+  flex: 0 0 auto;
+  align-self: flex-start;
+  display: flex;
+  align-items: center;
+  gap: 4rpx;
+  margin-top: 4rpx;
+  line-height: 1;
+}
+.tr-star {
+  font-size: 26rpx;
+  color: #d8dde6;
+  line-height: 1;
+}
+.tr-num {
+  font-size: 28rpx;
+  font-weight: 700;
+  color: #b9c1cf;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.task-reward.got .tr-star {
+  color: #f7b500;
+}
+.task-reward.got .tr-num {
+  color: #f0871c;
+}
+/* 时间行：时钟图标 + 时间 + 休息，内联不独占一行 */
+.t-line {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  flex-wrap: wrap;
+  margin-top: 12rpx;
+}
+.t-clock {
   font-size: 24rpx;
-  margin-top: 8rpx;
+}
+/* 任务长度文案：跟在时间后面，如「· 30分钟」 */
+.t-dur {
+  font-size: 22rpx;
+  color: #9aa3b5;
+  white-space: nowrap;
+}
+/* 编辑态「头像」：只露当前一个，点开底部面板挑选 */
+.ava-chip {
+  width: 72rpx;
+  height: 72rpx;
+  border-radius: 18rpx;
+  border: 1rpx solid #e3e8f0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+}
+.ava-chip-emoji {
+  font-size: 40rpx;
+  line-height: 1;
+}
+.ava-chip-tip {
+  font-size: 22rpx;
+  color: #9aa3b5;
+}
+/* 头像选择底部面板 */
+.ava-mask {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  background: rgba(20, 30, 50, 0.45);
+  z-index: 999;
+  display: flex;
+  align-items: flex-end;
+}
+.ava-sheet {
+  width: 100%;
+  background: #fff;
+  border-radius: 24rpx 24rpx 0 0;
+  padding: 28rpx 28rpx 36rpx;
+}
+.as-title {
+  font-size: 32rpx;
+  font-weight: 700;
+  text-align: center;
+  margin-bottom: 24rpx;
+}
+.as-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16rpx;
+}
+.as-opt {
+  width: 96rpx;
+  height: 96rpx;
+  border-radius: 24rpx;
+  border: 2rpx solid transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 48rpx;
+  line-height: 1;
+  box-sizing: border-box;
+}
+.as-opt.on {
+  border-color: #2f6fed;
+  box-shadow: 0 0 0 4rpx rgba(47, 111, 237, 0.18);
+}
+.as-cancel {
+  margin-top: 28rpx;
+  text-align: center;
+  padding: 22rpx 0;
+  font-size: 30rpx;
+  color: #7a8499;
+  background: #f5f7fb;
+  border-radius: 16rpx;
 }
 .t-title {
   margin-top: 14rpx;
@@ -249,10 +812,6 @@
   white-space: nowrap;
   box-sizing: border-box;
   flex: 0 0 auto;
-}
-.chip.preset {
-  background: #eef3fe;
-  border-color: #d5e2fc;
 }
 .chip-hover {
   opacity: 0.6;
@@ -455,4 +1014,273 @@
   font-size: 22rpx;
   color: #9aa3b5;
   line-height: 1.5;
+}
+
+/* ---------- 单页任务列表：计时状态 / 主按钮 / 拖动把手 ---------- */
+.task.running {
+  border-left-color: #2f6fed;
+  background: #f7faff;
+}
+.task-body {
+  align-items: center;
+}
+.task-side {
+  width: 88rpx;
+}
+.status-tag {
+  font-size: 20rpx;
+  font-weight: 700;
+  border-radius: 8rpx;
+  padding: 3rpx 12rpx;
+  background: #eef1f6;
+  color: #7a8499;
+  white-space: nowrap;
+}
+.status-tag.st-start {
+  background: #eef3fe;
+  color: #2f6fed;
+}
+.status-tag.st-finish {
+  background: #e6f3ff;
+  color: #1c7fd6;
+}
+.status-tag.st-done {
+  background: #e7f7ee;
+  color: #2fa66a;
+}
+/* 开始 / 结束时刻单独一行，避免和状态标签、耗时挤在一起 */
+.t-range {
+  font-size: 22rpx;
+  color: #7a8499;
+  line-height: 1.4;
+  margin-top: 8rpx;
+}
+.act-btn {
+  width: 88rpx;
+  padding: 14rpx 0;
+  text-align: center;
+  border-radius: 16rpx;
+  font-size: 26rpx;
+  font-weight: 700;
+  white-space: nowrap;
+  border: 1rpx solid #e3e8f0;
+  background: #f4f6fa;
+  color: #5b6577;
+}
+.act-btn.ab-start {
+  background: #eef3fe;
+  border-color: #d5e2fc;
+  color: #2f6fed;
+}
+.act-btn.ab-finish {
+  background: #2f6fed;
+  border-color: #2f6fed;
+  color: #fff;
+}
+.act-btn.ab-done {
+  background: #e7f7ee;
+  border-color: #c8ebd8;
+  color: #2fa66a;
+  font-size: 30rpx;
+}
+.act-btn-hover {
+  opacity: 0.7;
+}
+/* 列表里的拖动把手：catch:tap 阻止冒泡，避免长按后误开浮层 */
+.task-body > .grip {
+  flex: 0 0 auto;
+  padding: 12rpx 10rpx 12rpx 0;
+  font-size: 32rpx;
+  color: #b6bdcc;
+}
+
+/* ---------- 底部添加任务 ---------- */
+.add-card {
+  margin-bottom: 24rpx;
+}
+.add-main {
+  border: 2rpx dashed #9dbaf5;
+  background: #f4f8ff;
+  color: #2f6fed;
+  border-radius: 18rpx;
+  padding: 24rpx 0;
+  text-align: center;
+  font-size: 30rpx;
+  font-weight: 700;
+  margin-bottom: 20rpx;
+}
+.stat-a {
+  font-size: 22rpx;
+  color: #2fa66a;
+}
+.stat-total {
+  margin-top: 16rpx;
+  font-size: 24rpx;
+  color: #7a8499;
+  text-align: right;
+}
+
+/* ---------- 任务编辑浮层 ---------- */
+.sheet-mask {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  background: rgba(20, 30, 50, 0.45);
+  z-index: 999;
+  display: flex;
+  align-items: flex-end;
+}
+.sheet {
+  width: 100%;
+  max-height: 86vh;
+  background: #fff;
+  border-radius: 28rpx 28rpx 0 0;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  padding-bottom: calc(16rpx + env(safe-area-inset-bottom));
+}
+.sheet-head {
+  display: flex;
+  align-items: center;
+  padding: 26rpx 32rpx 18rpx;
+  border-bottom: 1rpx solid #eef1f6;
+}
+.sh-title {
+  font-size: 32rpx;
+  font-weight: 700;
+  color: #1f2733;
+}
+.sh-close {
+  margin-left: auto;
+  font-size: 26rpx;
+  color: #7a8499;
+  padding: 8rpx 12rpx;
+}
+/* scroll-view 必须有确定高度才能滚：只给 max-height / flex:1 在部分
+   基础库里会被内容撑开，导致表单下半截（保存按钮）顶出屏幕。 */
+.sheet-body {
+  height: 62vh;
+  flex: 0 0 auto;
+  padding: 12rpx 32rpx 20rpx;
+  box-sizing: border-box;
+}
+.sheet-in {
+  width: 100%;
+  box-sizing: border-box;
+  /* 微信原生 input 默认只有约 1.4em 高，只给 padding 会把中文上下裁掉 */
+  height: 96rpx;
+  min-height: 96rpx;
+  padding: 20rpx;
+  font-size: 32rpx;
+  line-height: 56rpx; /* 96 - 上下 padding 40 = 56，文字正好垂直居中 */
+  margin-bottom: 18rpx;
+}
+/* textarea 有 auto-height，不能被固定高度锁死 */
+.sheet-detail {
+  height: auto;
+  min-height: 140rpx;
+  line-height: 1.5;
+}
+.sheet-foot {
+  display: flex;
+  gap: 20rpx;
+  padding: 18rpx 32rpx 8rpx;
+  border-top: 1rpx solid #eef1f6;
+}
+.sf-btn {
+  flex: 1;
+  text-align: center;
+  padding: 20rpx 0;
+  border-radius: 16rpx;
+  font-size: 30rpx;
+  font-weight: 700;
+  background: #f4f6fa;
+  color: #5b6577;
+}
+.sf-btn.primary {
+  background: #2f6fed;
+  color: #fff;
+}
+/* 浮层内嵌头像网格（不再另开一层遮罩，避免双浮层抢层级） */
+.ava-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14rpx;
+  margin: 14rpx 0 18rpx;
+  padding: 16rpx;
+  background: #f7f9ff;
+  border-radius: 16rpx;
+}
+.ava-grid-opt {
+  flex: 0 0 calc(20% - 12rpx);
+  height: 88rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 44rpx;
+  border-radius: 14rpx;
+  border: 2rpx solid transparent;
+  box-sizing: border-box;
+}
+.ava-grid-opt.on {
+  border-color: #2f6fed;
+}
+
+/* 浮层里的计时信息条 */
+.tm-box {
+  background: #f7f9ff;
+  border: 1rpx solid #e3e8f0;
+  border-radius: 16rpx;
+  padding: 18rpx 20rpx;
+  margin: 8rpx 0 20rpx;
+}
+.tm-row {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+}
+.tm-status {
+  font-size: 26rpx;
+  font-weight: 700;
+  color: #2f6fed;
+  border-radius: 8rpx;
+  padding: 3rpx 12rpx;
+  background: #eef3fe;
+}
+.tm-status.tm-finish {
+  color: #1c7fd6;
+  background: #e6f3ff;
+}
+.tm-status.tm-done {
+  color: #2fa66a;
+  background: #e7f7ee;
+}
+.tm-actual {
+  font-size: 24rpx;
+  color: #44506a;
+}
+.tm-detail {
+  margin-top: 8rpx;
+  font-size: 22rpx;
+  color: #7a8499;
+}
+.tm-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+  margin-top: 14rpx;
+}
+.tm-note {
+  margin-top: 12rpx;
+  font-size: 20rpx;
+  color: #9aa3b5;
+}
+.sheet .ctl {
+  margin-bottom: 16rpx;
+}
+.sheet .lbl {
+  margin-top: 8rpx;
 }

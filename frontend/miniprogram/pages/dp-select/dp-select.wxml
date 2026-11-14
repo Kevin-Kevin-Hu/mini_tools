@@ -18,6 +18,17 @@
     <view wx:if="{{users.length === 0}}" class="hint">还没有用户，先「＋新建」一个吧。</view>
   </view>
 
+  <!-- 礼物兑换入口：显示当前星星总数，点进兑换页 -->
+  <view class="card giftbar" wx:if="{{curUserId}}" bind:tap="gotoGifts" hover-class="giftbar-hover">
+    <text class="gb-emoji">🎁</text>
+    <view class="grow">
+      <view class="gb-title">礼物兑换</view>
+      <view class="gb-sub">用完成任务攒下的星星兑换礼物</view>
+    </view>
+    <view class="gb-stars">⭐ {{curUserStars}}</view>
+    <view class="gb-go">进入 ›</view>
+  </view>
+
   <!-- 计划列表 -->
   <view class="card">
     <view class="row">

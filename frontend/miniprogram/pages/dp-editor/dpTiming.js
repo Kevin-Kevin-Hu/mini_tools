@@ -1,0 +1,174 @@
+// 每日计划 · 计时闭环（页面层）：三态动作、事件落库、星星结算、卡片文案、计时中刷新。
+// 纯状态机在 utils/taskTiming.js，事件存储位置在 utils/taskEventStore.js。
+const timing = require("../../utils/taskTiming");
+const store = require("../../utils/taskEventStore");
+const logic = require("../../utils/dailyPlanLogic");
+const header = require("./dpHeader");
+const ledger = require("../../utils/starLedger");
+
+const CAT_CLASS = { 学习: "cat-study", 兴趣: "cat-hobby", 生活: "cat-life" };
+const TICK_MS = 30000; // 进行中每 30 秒刷新一次已用时长，不做秒级重绘
+
+// 生成任务列表视图：不再算自动排程，只把计时状态翻成 WXML 能直接绑定的字段
+function decorate(tasks, now) {
+  const view = tasks.map((t, i) => {
+    const card = timing.cardOf(t, now);
+    return {
+      ...t,
+      ...card,
+      kindLabel: logic.KIND_LABEL[t.kind] || "任务",
+      durMin: Math.max(0, Number(t.duration_min) || 0),
+      catCls: CAT_CLASS[t.category] || "cat-study",
+      icon: t.icon || "🌟",
+      iconBg: logic.avatarOf(t.icon).bg,
+      isFirst: i === 0,
+      isLastOne: i === tasks.length - 1,
+      reward: Math.max(0, Number(t.reward) || 0),
+    };
+  });
+  return view;
+}
+
+// 统计卡：预计时长 / 实际用时 两个口径，转成数组（WXML 不支持中文键路径）
+function statsOf(tasks, now) {
+  const est = logic.subjectMinutes(tasks);
+  const act = logic.subjectActualMinutes(tasks, now);
+  const keys = ["语文", "数学", "英语"];
+  const rows = keys.map((k) => ({ key: k, label: k, est: est[k] || 0, actual: act[k] || 0 }));
+  if ((est["未分类"] || 0) > 0 || (act["未分类"] || 0) > 0) {
+    rows.push({
+      key: "未分类",
+      label: "未分类",
+      est: est["未分类"] || 0,
+      actual: act["未分类"] || 0,
+    });
+  }
+  return {
+    subjectStatsList: rows,
+    actualTotal: timing.totalActualMinutes(tasks, now),
+  };
+}
+
+// 刷新整页视图（原来叫 resched，现在不再自动排程，保留别名减少调用点改动）
+function refresh(page) {
+  const now = store.stamp();
+  const tasks = page.data.tasks || [];
+  const view = decorate(tasks, now);
+  const stats = statsOf(tasks, now);
+  // 日期条 ✓ 要读当天的任务：把当前快照同步进缓存，否则勾完不即时更新
+  const plan = page.data.plan || {};
+  if (page._plansByDate && plan.plan_date && page._plansByDate[plan.plan_date]) {
+    page._plansByDate[plan.plan_date].tasks = tasks;
+  }
+  page.setData({ view, now, ...stats });
+  // 任务状态/数量一变，日期条上的 ✓ 与打点要跟着变（拖动、增删、保存都走这里）
+  header.renderWeek(page);
+}
+
+// 一次状态转换：本地乐观更新 → 单次 RPC 原子事务（任务行 + 积分流水 + 余额）。
+// ⚠️ 不再调 scheduleSave()：状态已由 apply_star_event 在同一事务写进 task_items，
+// 再防抖整批覆盖反而可能把新状态盖回去。
+function apply(page, index, action, patch) {
+  if (!(index >= 0 && index < page.data.tasks.length)) return false;
+  const t = page.data.tasks[index];
+  const at = store.stamp();
+  const r = timing.transit(t, action, at, store.nonce(), patch);
+  if (!r.ok) return false;
+  const ev = r.task.events[r.task.events.length - 1];
+  page.setData({
+    tasks: page.data.tasks.map((x, i) => (i === index ? r.task : x)),
+  });
+  if (r.starDelta) page.applyStarDelta(r.starDelta); // 仅本地乐观显示
+  refresh(page); // 内部已刷新日期条
+  // eventId 取事件自带 nonce：重试复用同一 payload，数据库侧按主键幂等
+  page.applyStarEvent({
+    eventId: ledger.eventIdOf(t.tid, ev),
+    childId: page.data.userId,
+    planId: page.data.planId,
+    tid: t.tid,
+    task: r.task,
+    delta: r.starDelta || 0,
+    kind: ledger.kindOf(action, r.starDelta),
+    ref: { action, tid: t.tid, nonce: ev.nonce, at },
+  });
+  return true;
+}
+
+// 卡片右侧主按钮：待开始→开始，进行中→完成，已完成→打开浮层看记录/撤销
+function onCardBtn(page, e) {
+  const i = Number(e.currentTarget.dataset.i);
+  const t = page.data.tasks[i];
+  if (!t) return;
+  const s = timing.normalizeStatus(t);
+  if (s === timing.STATUS.PENDING) {
+    apply(page, i, timing.ACTION.START);
+  } else if (s === timing.STATUS.RUNNING) {
+    apply(page, i, timing.ACTION.FINISH);
+  } else {
+    page.openSheet(i);
+  }
+}
+
+function startTimers(page) {
+  stopTimers(page);
+  page._tickTimer = setInterval(() => {
+    if (!page.data.tasks || !page.data.tasks.length) return;
+    const hasRunning = page.data.tasks.some(
+      (t) => timing.normalizeStatus(t) === timing.STATUS.RUNNING
+    );
+    if (hasRunning) refresh(page);
+  }, TICK_MS);
+}
+
+function stopTimers(page) {
+  if (page._tickTimer) clearInterval(page._tickTimer);
+  page._tickTimer = null;
+}
+
+// 补录：手工修正开始/完成时间。用可编辑弹窗收 HH:MM，按计划当天构造本地时间戳。
+// 不引新的日期时间组件，避免低端基础库兼容问题；跨天场景由提示引导用户改日期。
+function manual(page, index, field) {
+  const t = page.data.tasks[index];
+  if (!t) return;
+  const label = field === "started_at" ? "开始" : "完成";
+  const cur = t[field] ? timing.fmtClock(t[field]) : timing.fmtClock(store.stamp());
+  wx.showModal({
+    title: `补录${label}时间`,
+    content: cur,
+    editable: true,
+    placeholderText: "如 18:30（按计划当天）",
+    success: (res) => {
+      if (!res.confirm) return;
+      const m = /^(\d{1,2}):(\d{2})$/.exec(String(res.content || "").trim());
+      if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) {
+        wx.showToast({ title: "请按 HH:MM 填写", icon: "none" });
+        return;
+      }
+      const d = String((page.data.plan || {}).plan_date || logic.todayStr()).split("-");
+      const at = new Date(
+        Number(d[0]),
+        Number(d[1]) - 1,
+        Number(d[2]),
+        Number(m[1]),
+        Number(m[2]),
+        0
+      ).getTime();
+      const patch = { [field]: at };
+      apply(page, index, timing.ACTION.MANUAL, patch);
+      page.syncSheet();
+      wx.showToast({ title: "已补录", icon: "success" });
+    },
+  });
+}
+
+module.exports = {
+  decorate,
+  statsOf,
+  refresh,
+  apply,
+  onCardBtn,
+  startTimers,
+  stopTimers,
+  manual,
+  TICK_MS,
+};

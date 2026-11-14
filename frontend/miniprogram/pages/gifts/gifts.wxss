@@ -1,0 +1,330 @@
+.pad {
+  padding: 48rpx 32rpx;
+}
+.pad-h {
+  padding: 0 32rpx 40rpx;
+}
+.hint {
+  color: #7a8499;
+  font-size: 26rpx;
+}
+.card {
+  background: #fff;
+  border: 1rpx solid #e3e8f0;
+  border-radius: 20rpx;
+  padding: 24rpx;
+  margin: 0 24rpx 20rpx;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  flex-wrap: wrap;
+}
+.grow {
+  flex: 1;
+}
+.lbl {
+  font-size: 24rpx;
+  color: #7a8499;
+}
+/* 头部 */
+.head {
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+}
+.avatar {
+  width: 88rpx;
+  height: 88rpx;
+  border-radius: 50%;
+  background: #eef3fe;
+  color: #2f6fed;
+  font-size: 44rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.cname {
+  font-size: 32rpx;
+  font-weight: 700;
+}
+.cstars {
+  margin-top: 4rpx;
+  font-size: 28rpx;
+  color: #b8780c;
+  font-weight: 700;
+}
+/* 心愿单入口条 */
+.wish-entry {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  margin: 0 24rpx 20rpx;
+  padding: 20rpx 24rpx;
+  border-radius: 20rpx;
+  background: linear-gradient(135deg, #fff3d8, #ffe6e0);
+  border: 1rpx solid #f3e2bd;
+  box-shadow: 0 4rpx 14rpx rgba(150, 110, 40, 0.08);
+}
+.we-icon {
+  width: 64rpx;
+  height: 64rpx;
+  flex: 0 0 64rpx;
+  border-radius: 18rpx;
+  background: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 36rpx;
+}
+.we-title {
+  font-size: 28rpx;
+  font-weight: 700;
+  color: #4a3a20;
+}
+.we-sub {
+  margin-top: 4rpx;
+  font-size: 22rpx;
+  color: #8a7550;
+}
+.we-arrow {
+  font-size: 40rpx;
+  color: #b08b4a;
+}
+.we-hover {
+  opacity: 0.75;
+}
+/* 通用按钮（<view> 自绘，避免 <button> 在 flex 撑满整行） */
+.act {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10rpx 26rpx;
+  border-radius: 999rpx;
+  font-size: 24rpx;
+  line-height: 1.3;
+  white-space: nowrap;
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  background: #fff;
+  color: var(--brand);
+  border: 1rpx solid var(--line);
+}
+.act.primary {
+  background: #2f6fed;
+  color: #fff;
+  border-color: #2f6fed;
+}
+.act.on {
+  background: #fff7e0;
+  color: #b8780c;
+  border-color: #f0d089;
+}
+.act-hover {
+  opacity: 0.6;
+}
+/* 双列礼物卡 */
+.grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20rpx;
+  margin-top: 20rpx;
+}
+.gift {
+  flex: 0 0 calc(50% - 10rpx);
+  box-sizing: border-box;
+  background: #fbfcfe;
+  border: 1rpx solid #e3e8f0;
+  border-radius: 18rpx;
+  padding: 24rpx 20rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10rpx;
+}
+.g-icon {
+  font-size: 72rpx;
+  line-height: 1;
+}
+.g-name {
+  font-size: 28rpx;
+  font-weight: 600;
+  text-align: center;
+}
+.g-cost {
+  font-size: 26rpx;
+  color: #b8780c;
+  font-weight: 700;
+}
+.g-actions {
+  margin-top: 6rpx;
+  width: 100%;
+  display: flex;
+  gap: 10rpx;
+}
+.g-btn {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  padding: 14rpx 0;
+  border-radius: 12rpx;
+  background: #2fa66a;
+  color: #fff;
+  font-size: 26rpx;
+  font-weight: 700;
+}
+.g-btn.dis {
+  background: #c9d2dd;
+  color: #fff;
+}
+.g-btn-hover {
+  opacity: 0.85;
+}
+.g-want {
+  flex: 0 0 auto;
+  padding: 14rpx 14rpx;
+  border-radius: 12rpx;
+  border: 1rpx solid #f0c98a;
+  background: #fff8e8;
+  color: #a9701a;
+  font-size: 24rpx;
+  white-space: nowrap;
+}
+.g-want.on {
+  background: #eef3fe;
+  border-color: #c9d9fb;
+  color: #2f6fed;
+}
+/* 卡片右上角删除角标（所有礼物都是数据，都能删） */
+.g-del {
+  position: absolute;
+  top: 8rpx;
+  right: 8rpx;
+  width: 40rpx;
+  height: 40rpx;
+  border-radius: 50%;
+  background: #f1f3f7;
+  color: #98a2b3;
+  font-size: 22rpx;
+  line-height: 40rpx;
+  text-align: center;
+}
+.gift {
+  position: relative;
+}
+.g-del-hover {
+  background: #e3e8f0;
+  color: #5b6577;
+}
+/* 添加礼物 / 心愿：居中表单弹窗（自带图标） */
+.gmask {
+  position: fixed;
+  left: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(20, 25, 35, 0.45);
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.gsheet {
+  width: 600rpx;
+  background: #fff;
+  border-radius: 28rpx;
+  padding: 32rpx 32rpx 0;
+  box-sizing: border-box;
+  box-shadow: 0 12rpx 40rpx rgba(20, 30, 50, 0.18);
+}
+.gs-title {
+  font-size: 32rpx;
+  font-weight: 700;
+  text-align: center;
+  color: #2b3345;
+  margin-bottom: 26rpx;
+}
+.gs-icon-row {
+  display: flex;
+  align-items: center;
+  gap: 24rpx;
+  margin-bottom: 20rpx;
+}
+.gs-icon {
+  width: 112rpx;
+  height: 112rpx;
+  border-radius: 28rpx;
+  background: #fff8e6;
+  border: 2rpx solid #f4dda0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 64rpx;
+  line-height: 1;
+  box-sizing: border-box;
+}
+.gs-icon-hover {
+  opacity: 0.75;
+}
+.gs-icon-tip {
+  font-size: 26rpx;
+  color: #2f6fed;
+}
+/* 展开的图标候选：固定高度可滚动，避免弹窗被撑出屏幕 */
+.gs-emojis {
+  height: 224rpx;
+  margin-bottom: 16rpx;
+}
+.gs-emojis-inner {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14rpx;
+}
+.gs-emoji {
+  flex: 0 0 calc(20% - 12rpx);
+  height: 96rpx;
+  border-radius: 16rpx;
+  border: 2rpx solid transparent;
+  background: #f7f9ff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 46rpx;
+  box-sizing: border-box;
+}
+.gs-emoji.on {
+  background: #eaf1ff;
+  border-color: #2f6fed;
+}
+.gs-emoji-hover {
+  background: #e8effe;
+}
+.gs-input {
+  width: 100%;
+  height: 80rpx;
+  border: 1rpx solid #e3e8f0;
+  border-radius: 14rpx;
+  background: #f6f8fc;
+  padding: 0 20rpx;
+  margin-bottom: 16rpx;
+  font-size: 28rpx;
+  box-sizing: border-box;
+}
+.gs-actions {
+  display: flex;
+  margin: 12rpx -32rpx 0;
+  border-top: 1rpx solid #eceff4;
+}
+.gs-btn {
+  flex: 1;
+  text-align: center;
+  padding: 26rpx 0;
+  font-size: 30rpx;
+  color: #6b7488;
+}
+.gs-btn.primary {
+  color: #2f6fed;
+  font-weight: 700;
+  border-left: 1rpx solid #eceff4;
+}

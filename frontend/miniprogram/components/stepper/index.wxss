@@ -4,6 +4,11 @@
   flex-wrap: wrap;
   gap: 8rpx;
 }
+.st-input-group {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+}
 .st-head {
   display: flex;
   align-items: center;

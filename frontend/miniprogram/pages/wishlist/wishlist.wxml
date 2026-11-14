@@ -1,0 +1,69 @@
+<view class="page">
+  <view wx:if="{{loading}}" class="hint">加载中…</view>
+  <view wx:elif="{{error}}" class="hint">出错：{{error}}</view>
+  <block wx:else>
+    <!-- 顶部：奖杯头卡 + 三个数字 -->
+    <view class="wl-head">
+      <view class="wl-head-icon">🏆</view>
+      <view class="grow">
+        <view class="wl-title">我的心愿单</view>
+        <view class="wl-sub">{{childName || '宝贝'}} 想要的，和已经到手的</view>
+      </view>
+      <view class="wl-total">共 {{total}} 件</view>
+    </view>
+    <view class="wl-stats">
+      <view class="stat">
+        <view class="stat-l">想要</view>
+        <view class="stat-n">{{want}}</view>
+      </view>
+      <view class="stat">
+        <view class="stat-l">已得到</view>
+        <view class="stat-n green">{{got}}</view>
+      </view>
+      <view class="stat">
+        <view class="stat-l">花掉星星</view>
+        <view class="stat-n">{{spent}}</view>
+      </view>
+    </view>
+
+    <!-- 状态筛选 -->
+    <view class="wl-seg">
+      <view class="seg {{filter === 'all' ? 'on' : ''}}" data-f="all" hover-class="seg-hover" bind:tap="onFilter">全部 {{total}}</view>
+      <view class="seg {{filter === 'want' ? 'on' : ''}}" data-f="want" hover-class="seg-hover" bind:tap="onFilter">想要 {{want}}</view>
+      <view class="seg {{filter === 'got' ? 'on' : ''}}" data-f="got" hover-class="seg-hover" bind:tap="onFilter">已得到 {{got}}</view>
+    </view>
+
+    <view wx:if="{{empty}}" class="wl-empty">
+      <view class="wl-empty-icon">🎁</view>
+      <view class="wl-empty-t">心愿单还是空的</view>
+      <view class="wl-empty-s">在礼物商店点「想要」，或者攒够星星直接兑换吧</view>
+      <view class="wl-empty-btn" hover-class="seg-hover" bind:tap="goShop">去挑礼物 ›</view>
+    </view>
+
+    <!-- 按日期分组的时间线 -->
+    <view wx:for="{{groups}}" wx:for-item="g" wx:key="label" class="wl-group">
+      <view class="wl-date">{{g.label}}</view>
+      <view class="wl-line">
+        <view wx:for="{{g.items}}" wx:for-item="it" wx:key="key" class="wl-card {{it.got ? 'got' : 'want'}}">
+          <view class="wl-dot"></view>
+          <view class="wl-row">
+            <view class="wl-icon">{{it.icon}}</view>
+            <view class="wl-main">
+              <view class="wl-name">{{it.name}}</view>
+              <view class="wl-meta">{{it.costText}} · {{it.timeText}}</view>
+            </view>
+            <view class="wl-badge {{it.got ? 'got' : ''}}">{{it.got ? '已得到 ✓' : '想要中'}}</view>
+          </view>
+          <view wx:if="{{it.countText || !it.got}}" class="wl-row2">
+            <view wx:if="{{it.countText}}" class="wl-count">同日 {{it.count}} 次合并 {{it.countText}}</view>
+            <view class="grow"></view>
+            <view wx:if="{{!it.got}}" class="wl-remove" data-key="{{it.key}}" catch:tap="onRemoveWant">移除</view>
+            <view wx:if="{{!it.got}}" class="wl-go" bind:tap="goShop">去兑换</view>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <view class="wl-foot" hover-class="seg-hover" bind:tap="goShop">去礼物商店挑一挑 ›</view>
+  </block>
+</view>

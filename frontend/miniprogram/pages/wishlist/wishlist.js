@@ -1,0 +1,91 @@
+// 我的心愿单：想要的礼物 + 已兑换的礼物合并展示（按日期+礼物去重，已得到优先）。
+// 数据来源仍是 child_users.meta 的 wishes / redeemed，合并逻辑在 utils/wishlist.js。
+const api = require("../../utils/api");
+const wl = require("../../utils/wishlist");
+
+Page({
+  data: {
+    loading: true,
+    error: "",
+    childUserId: "",
+    childName: "",
+    filter: "all",
+    want: 0,
+    got: 0,
+    total: 0,
+    spent: 0,
+    groups: [],
+    empty: false,
+  },
+
+  onLoad(query) {
+    this.setData({
+      childUserId: query.childUserId || "",
+      childName: decodeURIComponent(query.childName || ""),
+    });
+  },
+
+  // 从礼物商店加完「想要」返回、或兑换后返回，都重新拉一次 meta
+  onShow() {
+    if (this.data.childUserId) this.load();
+  },
+
+  async load() {
+    try {
+      const meta = await api.dp.getChildMeta(this.data.childUserId);
+      this._meta = meta || {};
+      this._items = wl.mergeWishlist(this._meta.wishes, this._meta.redeemed);
+      this.render();
+      this.setData({ loading: false, error: "" });
+    } catch (e) {
+      this.setData({ loading: false, error: e.message });
+    }
+  },
+
+  render(filter) {
+    const f = filter || this.data.filter;
+    const s = wl.summary(this._items || []);
+    const list = wl.filterItems(this._items || [], f);
+    const groups = wl.groupByDate(list, wl.todayStr());
+    this.setData(Object.assign({}, s, { groups, empty: list.length === 0 }));
+  },
+
+  onFilter(e) {
+    const f = e.currentTarget.dataset.f;
+    this.setData({ filter: f });
+    this.render(f);
+  },
+
+  // 移除一条「想要」（已兑换的记录不能删，是历史）
+  async onRemoveWant(e) {
+    const key = e.currentTarget.dataset.key;
+    const it = (this._items || []).filter((x) => x.key === key)[0];
+    if (!it || it.got) return;
+    const wishes = (this._meta.wishes || []).filter(
+      (w) => !(String((w && w.name) || "").trim() === it.name && wl.dateOf(w) === it.date)
+    );
+    this._meta.wishes = wishes;
+    try {
+      // 只 patch wishes，别用整份旧 meta 覆盖（余额由账本函数独占写）
+      await api.dp.patchChildMeta(this.data.childUserId, { wishes });
+      wx.showToast({ title: "已移出心愿单", icon: "none" });
+      this.load();
+    } catch (_e) {
+      wx.showToast({ title: "操作失败", icon: "none" });
+    }
+  },
+
+  goShop() {
+    const q =
+      "?childUserId=" +
+      encodeURIComponent(this.data.childUserId) +
+      "&childName=" +
+      encodeURIComponent(this.data.childName);
+    // 从礼物商店进来就直接返回；从别处进来则切到商店
+    wx.navigateBack({
+      fail: () => wx.redirectTo({ url: "/pages/gifts/gifts" + q }),
+    });
+  },
+
+  noop() {},
+});

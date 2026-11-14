@@ -9,18 +9,20 @@
     </view>
   </view>
   <view class="st-row">
-    <view class="st-btn" bind:tap="onMinus">−</view>
-    <input
-      class="st-val"
-      type="number"
-      value="{{draft}}"
-      bindinput="onInput"
-      bindfocus="onFocus"
-      bindblur="onBlur"
-    />
-    <view class="st-btn" bind:tap="onPlus">+</view>
-    <text class="st-unit">{{unit}}</text>
-    <view class="st-quick">
+    <view class="st-input-group">
+      <view class="st-btn" bind:tap="onMinus">−</view>
+      <input
+        class="st-val"
+        type="number"
+        value="{{draft}}"
+        bindinput="onInput"
+        bindfocus="onFocus"
+        bindblur="onBlur"
+      />
+      <view class="st-btn" bind:tap="onPlus">+</view>
+      <text class="st-unit">{{unit}}</text>
+    </view>
+    <view class="st-quick" wx:if="{{quick.length}}">
       <view
         wx:for="{{quick}}"
         wx:key="*this"

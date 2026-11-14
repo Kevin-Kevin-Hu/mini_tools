@@ -87,6 +87,12 @@ Page({
         calcSheet.drawSheet(ctx, A4.w, A4.h, problems, this.data.withAnswer, this.data.N, this.data.steps);
         wx.canvasToTempFilePath({
           canvas,
+          x: 0,
+          y: 0,
+          width: A4.w,
+          height: A4.h,
+          destWidth: A4.w,
+          destHeight: A4.h,
           fileType: "jpg",
           quality: 0.92,
           success: (r) => cb(r.tempFilePath),
@@ -166,7 +172,9 @@ Page({
         filePath: file,
         success: () => this.toast("已存入相册"),
         fail: (e) => {
-          if (/auth/i.test(e.errMsg || "")) {
+          // 真机相册权限被拒文案多样：auth / deny / refuse / cancel / permission
+          const msg = (e && e.errMsg) || "";
+          if (/auth|deny|refuse|cancel|permission/i.test(msg)) {
             wx.showModal({
               title: "需要相册权限",
               content: "允许保存到相册后，才能把练习题图片存下来打印",

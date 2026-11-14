@@ -10,16 +10,24 @@ import { fileURLToPath } from "node:url";
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../miniprogram");
 
 // ---------- 加载真实 CommonJS 模块（桩优先，相对路径 require 自动补 .js） ----------
-export function loadReal(file, stubs) {
+// g 用于覆盖沙箱里的全局（如 wx、同步版 setTimeout），页面拆分出的子模块一并透传。
+export function loadReal(file, stubs, g = {}) {
   if (!path.extname(file)) file += ".js";
   const code = fs.readFileSync(file, "utf8");
   const dir = path.dirname(file);
   const requireStub = (name) => {
     const key = name.replace(/^(\.\.\/)+/, "").replace(/^\.\//, "");
     if (stubs && stubs[key]) return stubs[key];
-    return loadReal(path.resolve(dir, name), stubs);
+    return loadReal(path.resolve(dir, name), stubs, g);
   };
-  const ctx = { module: { exports: {} }, require: requireStub, console, setTimeout, clearTimeout };
+  const ctx = {
+    module: { exports: {} },
+    require: requireStub,
+    console,
+    setTimeout,
+    clearTimeout,
+    ...g,
+  };
   vm.runInNewContext(code, ctx, { filename: file });
   return ctx.module.exports;
 }

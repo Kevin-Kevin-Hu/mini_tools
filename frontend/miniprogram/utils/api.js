@@ -2,10 +2,44 @@
 // 不再需要手动 token；请求打到云固定网关 mp-api.app.workbuddy.host，规避网页域名拦截。
 const { cloud } = require("./cloud");
 const { checkNickname } = require("./nickname");
+const timing = require("./taskTiming");
+const store = require("./taskEventStore");
 
 function fail(error) {
   if (!error) return null;
   return new Error(error.message || (error.code ? String(error.code) : "请求失败"));
+}
+
+// RPC 统一解包：数据库函数返回 jsonb / integer，SDK 返回 { data, error }。
+// 所有「状态事件 + 积分」写入都必须走这里（单次请求 = 单个数据库事务）。
+function unwrap(res) {
+  if (res && res.error) throw fail(res.error);
+  return res && res.data !== undefined ? res.data : null;
+}
+async function rpc(name, args) {
+  return unwrap(await cloud.database.rpc(name, args));
+}
+
+// task_items 行 → 前端内存 task。关键列覆盖 data 里的同名字段，
+// data 里保留完整原始对象（含 events / icon / category 等扩展字段）。
+function rowToTask(r) {
+  const d = (r && r.data) || {};
+  return {
+    ...d,
+    tid: r.tid,
+    status: r.status || "pending",
+    started_at: r.started_at == null ? null : Number(r.started_at),
+    finished_at: r.finished_at == null ? null : Number(r.finished_at),
+    reward: Number(r.reward) || 0,
+    title: r.title || "",
+    subject: r.subject || "",
+    ord: Number(r.ord) || 0,
+  };
+}
+
+// 落库用：完整任务对象（store.serialize 会同步 done 影子字段）。
+function toDbTask(t) {
+  return store.serialize(t);
 }
 
 // 读取/写入当前用户的 profile（家庭 + 昵称）
@@ -39,10 +73,7 @@ const mp = {
     checkNickname(nickname);
     for (let attempt = 0; attempt < 6; attempt++) {
       const code = genFamilyCode();
-      const { data, error } = await cloud.database
-        .from("families")
-        .insert({ code, name })
-        .select();
+      const { data, error } = await cloud.database.from("families").insert({ code, name }).select();
       if (!error) {
         // 昵称一并写进 profile，保证 profiles 与 family_members 两处一致
         await upsertProfile({
@@ -175,6 +206,27 @@ const dp = {
     const { error } = await cloud.database.from("child_users").delete().eq("id", id);
     if (error) throw fail(error);
   },
+  // 读取孩子用户的 meta（stars 是账本派生缓存；礼物 / 心愿 / 头像仍在这里）。
+  async getChildMeta(id) {
+    const { data, error } = await cloud.database
+      .from("child_users")
+      .select("meta")
+      .eq("id", id)
+      .single();
+    if (error) throw fail(error);
+    return data && data.meta ? data.meta : {};
+  },
+  // 只 patch 指定顶层字段：数据库侧 `meta || (patch - 'stars')`，
+  // 既不会被旧快照整体覆盖，也禁止前端改 stars（余额只由账本函数写）。
+  async patchChildMeta(id, patch) {
+    return rpc("patch_child_meta", { p_child_id: id, p_patch: patch || {} });
+  },
+  // 兼容旧调用点：整份 meta 进来也只当 patch 用，并强制剔除 stars。
+  async updateChildMeta(id, meta) {
+    const patch = { ...(meta || {}) };
+    delete patch.stars;
+    return dp.patchChildMeta(id, patch);
+  },
   // 计划（归属某个孩子用户）
   async plans(childUserId) {
     const { data, error } = await cloud.database
@@ -183,13 +235,36 @@ const dp = {
       .eq("child_user_id", childUserId)
       .order("plan_date", { ascending: false });
     if (error) throw fail(error);
-    return data || [];
+    const rows = data || [];
+    if (!rows.length) return [];
+    const ids = rows.map((r) => r.id);
+    const { data: items, error: e2 } = await cloud.database
+      .from("task_items")
+      .select("*")
+      .in("plan_id", ids)
+      .order("ord", { ascending: true });
+    if (e2) throw fail(e2);
+    const byPlan = {};
+    (items || []).forEach((r) => {
+      (byPlan[r.plan_id] = byPlan[r.plan_id] || []).push(rowToTask(r));
+    });
+    return rows.map((r) => ({ ...r, tasks: byPlan[r.id] || [] }));
+  },
+  async taskItems(planId) {
+    const { data, error } = await cloud.database
+      .from("task_items")
+      .select("*")
+      .eq("plan_id", planId)
+      .order("ord", { ascending: true });
+    if (error) throw fail(error);
+    return (data || []).map(rowToTask);
   },
   async plan(id) {
     const { data, error } = await cloud.database.from("plans").select("*").eq("id", id).single();
     if (error) throw fail(error);
     const row = data;
-    return { plan: { ...row, user_id: row.child_user_id }, tasks: row.tasks || [] };
+    const tasks = await dp.taskItems(id);
+    return { plan: { ...row, user_id: row.child_user_id, tasks }, tasks };
   },
   async createPlan(childUserId, planDate, firstStart) {
     const { data, error } = await cloud.database
@@ -209,18 +284,30 @@ const dp = {
     const { data, error } = await cloud.database.from("plans").select("*").eq("id", id).single();
     if (error) throw fail(error);
     const src = data;
-    // 复制任务时重置 done：新的一天从「全部未完成」开始
-    const tasks = (src.tasks || []).map((t) => ({ ...t, done: 0 }));
-    const { error: e2 } = await cloud.database.from("plans").insert({
-      child_user_id: src.child_user_id,
-      plan_date: planDate,
-      first_start: src.first_start,
-      day_label: src.day_label || "",
-      tasks,
-    });
+    const srcTasks = await dp.taskItems(id);
+    // 复制的是「任务定义」，不是计时记录：新的一天全部回到待开始，
+    // 清空起止时间/事件、重新生成 tid（否则新旧两天的计时挂同一条事件链）。
+    const tasks = srcTasks.map((t) => ({
+      ...t,
+      tid: timing.newTid(),
+      ...timing.freshFields(),
+      done: 0,
+    }));
+    const { data: inserted, error: e2 } = await cloud.database
+      .from("plans")
+      .insert({
+        child_user_id: src.child_user_id,
+        plan_date: planDate,
+        first_start: src.first_start,
+        day_label: src.day_label || "",
+        tasks: [],
+      })
+      .select();
     if (e2) throw fail(e2);
+    await dp.saveTasks(inserted[0].id, tasks);
   },
   async deletePlan(id) {
+    // task_items 有 ON DELETE CASCADE，任务行随之删除
     const { error } = await cloud.database.from("plans").delete().eq("id", id);
     if (error) throw fail(error);
   },
@@ -228,9 +315,36 @@ const dp = {
     const { error } = await cloud.database.from("plans").update(patch).eq("id", id);
     if (error) throw fail(error);
   },
+  // 整批保存（增删 / 拖动 / 普通编辑）：一个事务内按 tid upsert 单行，
+  // 不再整体覆盖 plans.tasks jsonb 数组。
   async saveTasks(id, tasks) {
-    const { error } = await cloud.database.from("plans").update({ tasks }).eq("id", id);
-    if (error) throw fail(error);
+    return rpc("save_task_items", {
+      p_plan_id: id,
+      p_items: (tasks || []).map(toDbTask),
+    });
+  },
+  // 状态转换 / 补录 / 改奖励：任务行 + 积分流水 + 余额，一次请求一个事务。
+  async applyStarEvent(a) {
+    return rpc("apply_star_event", {
+      p_event_id: a.eventId,
+      p_child_id: a.childId,
+      p_plan_id: a.planId,
+      p_tid: a.tid,
+      p_task: toDbTask(a.task),
+      p_delta: a.delta || 0,
+      p_kind: a.kind || "event",
+      p_ref: a.ref || {},
+    });
+  },
+  // 兑换核销：函数内重读余额验 >= cost，扣星 + 写兑换记录同一事务。
+  async redeemGift(a) {
+    return rpc("redeem_gift", {
+      p_event_id: a.eventId,
+      p_child_id: a.childId,
+      p_cost: a.cost,
+      p_redeemed: a.redeemed || [],
+      p_ref: a.ref || {},
+    });
   },
   // 常用任务
   async commonTasks() {

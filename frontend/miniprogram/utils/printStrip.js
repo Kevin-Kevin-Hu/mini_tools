@@ -4,9 +4,11 @@
 //   - 打印物就是**一张竖版小纸条**；A4 纸横着放，纸条**靠左**放置即可，
 //     不铺满、不居中、不排多张——不为一张小纸条浪费一张纸
 //   - 纵向（备选）：A4 竖纸居中放同一张竖版纸条
-//   - 单张纸条版式照用户截图：标题（名字+日期+计划）居中 → 副标题
-//     （星期 · 开始 · 项数 · 结束）→ 双线 → 灰底表头（时间|任务）→
+//   - 单张纸条版式：标题（名字+日期+计划）居中 → 副标题
+//     （星期 · 项数 · 完成数）→ 双线 → 灰底表头（只有「任务」一列）→
 //     每行一个任务（完成态：绿 √ + 删除线 + 置灰）→ 页脚（打印日期 + 家长签字）
+//   - 2026-11-14 按用户拍板：纸条上不展示任何时间（开始/结束/预计时长都不画），
+//     任务名列因此占满整行宽度，长标题更不容易被截断。
 //   - 保存图片 = 单张纸条本身（无白边，可直接转发/贴用）
 //   - 导出 PDF  = 标准 A4 横向页面 + 纸条靠左 + 裁切虚线，打印后沿虚线裁下
 //
@@ -111,8 +113,16 @@ function renderToFile(page, orient, mode, cb) {
       const ctx = canvas.getContext("2d");
       drawSheet(page, ctx, size, strip, orient, mode);
       // fileType 固定 jpg：PDF 嵌入走 DCTDecode，且体积远小于 png
+      // 2d canvas 真机导出必须显式给 x/y/width/height/destWidth/destHeight，
+      // 否则部分机型 / 基础库版本会导出失败或空白图（已踩坑）
       wx.canvasToTempFilePath({
         canvas,
+        x: 0,
+        y: 0,
+        width: size.w,
+        height: size.h,
+        destWidth: size.w,
+        destHeight: size.h,
         fileType: "jpg",
         quality: 0.92,
         success: (r) => {
@@ -169,7 +179,8 @@ function drawStripCard(ctx, page, x, y, w, h) {
   const view = page.data.view;
   const name = page.data.userName;
   const n = view.length;
-  const doneN = view.filter((t) => t.done).length;
+  // done 是兼容影子字段；新模型以 isDone / status 为准
+  const doneN = view.filter((t) => t.done || t.isDone).length;
   const k = w / BASE_W;
   const pad = Math.round(26 * k);
   const right = w - pad;
@@ -190,9 +201,7 @@ function drawStripCard(ctx, page, x, y, w, h) {
   ctx.fillText(ellipsize(ctx, titleText, innerW), x + w / 2, y + Math.round(56 * k));
   const week = logic.weekdayStr(plan.plan_date);
   const sub =
-    `${week ? week + " · " : ""}${plan.first_start || "07:00"} 开始 · ${n} 项 · ` +
-    `${page.data.endText || "--:--"} 结束` +
-    (doneN ? ` · 完成 ${doneN}` : "");
+    `${week ? week + " · " : ""}${n} 项` + (doneN ? ` · 完成 ${doneN}` : "");
   ctx.fillStyle = MUTED;
   const subFs = fitFontSize(ctx, sub, innerW, Math.round(17 * k), Math.round(11 * k));
   ctx.font = `${subFs}px sans-serif`;
@@ -211,8 +220,7 @@ function drawStripCard(ctx, page, x, y, w, h) {
   ctx.lineTo(x + right, y + 130 * k);
   ctx.stroke();
 
-  // ---- 表头 ----
-  const tColW = Math.round(118 * k);
+  // ---- 表头：只有「任务」一列（用户拍板：纸条不展示时间） ----
   const hy = y + Math.round(134 * k);
   const headH = Math.round(36 * k);
   ctx.fillStyle = HEAD_BG;
@@ -220,31 +228,19 @@ function drawStripCard(ctx, page, x, y, w, h) {
   ctx.fillStyle = INK;
   ctx.font = `bold ${Math.round(20 * k)}px sans-serif`;
   ctx.textAlign = "left";
-  ctx.fillText("时间", x + pad + Math.round(10 * k), hy + headH / 2);
-  ctx.fillText("任务", x + pad + tColW + Math.round(10 * k), hy + headH / 2);
+  ctx.fillText("任务", x + pad + Math.round(10 * k), hy + headH / 2);
 
-  // ---- 任务行（每行一个任务） ----
+  // ---- 任务行（每行一个任务，任务名占满整行） ----
   view.forEach((t, i) => {
     const ry = hy + headH + i * rowH;
     ctx.strokeStyle = LINE;
     ctx.lineWidth = 1;
     ctx.strokeRect(x + pad, ry, w - pad * 2, rowH);
-    ctx.beginPath();
-    ctx.moveTo(x + pad + tColW, ry);
-    ctx.lineTo(x + pad + tColW, ry + rowH);
-    ctx.stroke();
 
     const cy = ry + rowH / 2;
     ctx.textAlign = "left";
-    // 时间列：超宽先缩字号，保底截断（绝不允许画出列边框）
-    const timeMaxW = tColW - Math.round(20 * k);
-    const timeFs = fitFontSize(ctx, t.timeText, timeMaxW, Math.round(19 * k), Math.round(13 * k));
-    ctx.font = `${timeFs}px sans-serif`;
-    ctx.fillStyle = t.done ? DONE_GREY : INK;
-    ctx.fillText(ellipsize(ctx, t.timeText, timeMaxW), x + pad + Math.round(10 * k), cy);
-
-    let tx = x + pad + tColW + Math.round(10 * k);
-    if (t.done) {
+    let tx = x + pad + Math.round(10 * k);
+    if (t.done || t.isDone) {
       ctx.fillStyle = GREEN;
       ctx.font = `bold ${Math.round(24 * k)}px sans-serif`;
       ctx.fillText("√", tx, cy);
@@ -263,12 +259,12 @@ function drawStripCard(ctx, page, x, y, w, h) {
     const rawTitle = t.title || "（未命名任务）";
     const nameFs = fitFontSize(ctx, rawTitle, titleMaxW, Math.round(26 * k), Math.round(18 * k));
     ctx.font = `bold ${nameFs}px sans-serif`;
-    ctx.fillStyle = t.done ? DONE_GREY : INK;
+    ctx.fillStyle = t.done || t.isDone ? DONE_GREY : INK;
     const title = ellipsize(ctx, rawTitle, titleMaxW);
     ctx.fillText(title, tx, cy);
     // 删除线：必须在标题字号下量实际宽度，否则线会比文字短
     const titleW = ctx.measureText(title).width;
-    if (t.done) {
+    if (t.done || t.isDone) {
       ctx.fillRect(tx, cy + Math.round(3 * k), titleW, Math.max(2, Math.round(3 * k)));
     }
     if (tagText) {
@@ -346,8 +342,10 @@ function saveImage(page, orient) {
       filePath: file,
       success: () => wx.showToast({ title: "已存入相册", icon: "success" }),
       fail: (e) => {
-        // 相册权限被拒时引导去设置（否则用户点了没反应，以为功能坏了）
-        if (/auth/i.test(e.errMsg || "")) {
+        // 相册权限被拒时引导去设置（否则用户点了没反应，以为功能坏了）。
+        // 真机文案多样：auth / deny / refuse / cancel / permission，需全匹配。
+        const msg = (e && e.errMsg) || "";
+        if (/auth|deny|refuse|cancel|permission/i.test(msg)) {
           wx.showModal({
             title: "需要相册权限",
             content: "允许保存到相册后，才能把清单图片存下来打印",

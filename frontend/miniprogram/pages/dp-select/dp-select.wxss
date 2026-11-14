@@ -168,3 +168,39 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* 礼物兑换入口条：🎁 + 标题/副标题 + 星星总数 + 进入 */
+.giftbar {
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+  background: linear-gradient(135deg, #fff7e6 0%, #ffe9f3 100%);
+  border: 1rpx solid #f3d9b0;
+}
+.giftbar-hover {
+  opacity: 0.85;
+}
+.gb-emoji {
+  font-size: 56rpx;
+  line-height: 1;
+}
+.gb-title {
+  font-size: 30rpx;
+  font-weight: 700;
+  color: #6b4a12;
+}
+.gb-sub {
+  font-size: 22rpx;
+  color: #9a8048;
+  margin-top: 2rpx;
+}
+.gb-stars {
+  font-size: 30rpx;
+  font-weight: 800;
+  color: #b8780c;
+  font-variant-numeric: tabular-nums;
+}
+.gb-go {
+  font-size: 26rpx;
+  color: #b8780c;
+  font-weight: 600;
+}

@@ -13,6 +13,7 @@ Page({
     users: [],
     curUserId: null,
     curUserName: "",
+    curUserStars: 0,
     plans: [],
     today: "",
     showTimePicker: false,
@@ -47,7 +48,11 @@ Page({
 
   async selectUser(uid) {
     const u = this.data.users.find((x) => x.id === uid);
-    this.setData({ curUserId: uid, curUserName: u ? u.name : "", plans: [], loading: true });
+    // users() 返回 *，含 meta（星星余额等）；取出当前孩子的星星数供入口条展示
+    const stars = u && u.meta && u.meta.stars ? u.meta.stars : 0;
+    // 记住上次用的孩子：首页「每日计划」入口直接进这个孩子的当日任务页
+    wx.setStorageSync("dp_last_child", uid);
+    this.setData({ curUserId: uid, curUserName: u ? u.name : "", curUserStars: stars, plans: [], loading: true });
     try {
       const plans = await api.dp.plans(uid);
       this.setData({ plans: this.decoratePlans(plans), loading: false });
@@ -58,7 +63,7 @@ Page({
 
   // 计划卡片装饰：日期旁显示星期几 + 「完成 x/y」统计。
   // weekday 由 logic.weekdayStr 计算（UTC 构造，本地时区不会把「周五」算成「周六」）；
-  // 完成数直接从 plans.tasks（云端 jsonb 列）现算，无需额外接口。
+  // 完成数从 api.dp.plans() 组装好的 tasks（来自 task_items 表）现算，无需额外接口。
   decoratePlans(plans) {
     return (plans || []).map((p) => {
       const tasks = p.tasks || [];
@@ -137,14 +142,12 @@ Page({
   },
   // ---- 复制计划：用日期选择器代替原来的手打输入框 ----
   // 旧实现是 wx.showModal({editable:true}) 让人敲 YYYY-MM-DD，慢且易填错；
-  // 现在点「复制」就地展开一行：<picker mode="date"> + 确认/取消，默认目标 = 源计划日期 +1 天。
+  // 现在点「复制」就地展开一行：<picker mode="date"> + 确认/取消，默认目标 = 今天。
   startCopy(e) {
     const id = e.currentTarget.dataset.id;
-    const src = this.data.plans.find((p) => p.id === id);
-    const from = (src && src.plan_date) || this.data.today;
     this.setData({
       copyPlanId: id,
-      copyDate: logic.addDays(from, 1),
+      copyDate: this.data.today,
       showNewPlan: false,
     });
   },
@@ -186,10 +189,34 @@ Page({
     this.setData({ plans: this.decoratePlans(plans) });
   },
 
-  // 从编辑页返回时刷新：完成数可能变了（onLoad 只在首次进入触发，不刷新会显示旧统计）。
+  // 从编辑页 / 兑换页返回时刷新：完成数、星星余额可能变了
+  // （onLoad 只在首次进入触发，不刷新会显示旧统计）。
   // 首屏时 onShow 紧接 onLoad 触发，彼时 bootstrap 尚未拿到 curUserId，天然跳过。
   onShow() {
-    if (this.data.curUserId != null) this.refreshPlans();
+    if (this.data.curUserId != null) {
+      this.refreshPlans();
+      this.refreshStars();
+    }
+  },
+
+  // 重新拉取当前孩子的星星余额（兑换页扣减后返回需同步）
+  async refreshStars() {
+    if (this.data.curUserId == null) return;
+    const users = await api.dp.users();
+    const u = users.find((x) => x.id === this.data.curUserId);
+    this.setData({
+      users,
+      curUserStars: u && u.meta && u.meta.stars ? u.meta.stars : 0,
+    });
+  },
+
+  gotoGifts() {
+    if (!this.data.curUserId) return;
+    wx.navigateTo({
+      url: `/pages/gifts/gifts?childUserId=${this.data.curUserId}&childName=${encodeURIComponent(
+        this.data.curUserName || ""
+      )}`,
+    });
   },
 
   gotoEditor(e) {

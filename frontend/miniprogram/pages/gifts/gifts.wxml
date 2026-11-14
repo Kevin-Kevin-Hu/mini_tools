@@ -1,0 +1,108 @@
+<view wx:if="{{loading}}" class="hint pad">加载中…</view>
+<view wx:elif="{{error}}" class="hint pad">出错：{{error}}</view>
+<block wx:else>
+  <!-- 头部：孩子 + 星星总数 -->
+  <view class="card head">
+    <view class="avatar">👤</view>
+    <view class="grow">
+      <view class="cname">{{childName || '孩子'}}</view>
+      <view class="cstars">⭐ {{stars}} 颗星</view>
+    </view>
+  </view>
+
+  <!-- 心愿单入口：想要 / 已得到 一目了然 -->
+  <view class="wish-entry" hover-class="we-hover" bind:tap="openWishlist">
+    <view class="we-icon">🏆</view>
+    <view class="grow">
+      <view class="we-title">我的心愿单</view>
+      <view class="we-sub">想要 {{wishCount}} · 已得到 {{gotCount}}</view>
+    </view>
+    <view class="we-arrow">›</view>
+  </view>
+
+  <view class="card">
+    <view class="row">
+      <view class="lbl" style="margin:0">礼物兑换</view>
+      <view class="grow"></view>
+      <view class="act primary" hover-class="act-hover" bind:tap="addGift">＋礼物</view>
+    </view>
+
+    <view wx:if="{{gifts.length === 0}}" class="hint" style="margin-top:16rpx">
+      这里还没有礼物，点「＋礼物」添加一个吧。
+    </view>
+    <view class="grid">
+      <view wx:for="{{gifts}}" wx:key="id" class="gift">
+        <!-- 礼物全部是数据，每一条都能真删 -->
+        <view
+          class="g-del"
+          hover-class="g-del-hover"
+          data-id="{{item.id}}"
+          catch:tap="removeGift"
+        >✕</view>
+        <view class="g-icon">{{item.icon}}</view>
+        <view class="g-name">{{item.name}}</view>
+        <view class="g-cost">⭐ {{item.cost}}</view>
+        <view class="g-actions">
+          <view
+            class="g-btn {{item.cost > stars ? 'dis' : ''}}"
+            hover-class="g-btn-hover"
+            data-i="{{index}}"
+            catch:tap="onRedeem"
+          >兑换</view>
+          <view
+            class="g-want {{item.wanted ? 'on' : ''}}"
+            hover-class="g-btn-hover"
+            data-i="{{index}}"
+            catch:tap="onWant"
+          >{{item.wanted ? '已想要' : '♡ 想要'}}</view>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 添加礼物：图标 + 名称 + 星星数，一次填完 -->
+  <view wx:if="{{formOpen}}" class="gmask" catch:tap="closeForm">
+    <view class="gsheet" catch:tap="noop">
+      <view class="gs-title">添加礼物</view>
+      <view class="gs-icon-row">
+        <view class="gs-icon" hover-class="gs-icon-hover" bind:tap="onFormIconTap">{{formIcon}}</view>
+        <view class="gs-icon-tip" bind:tap="onFormIconTap">{{formEmojiOpen ? '收起图标' : '点击更换图标 ›'}}</view>
+      </view>
+      <scroll-view wx:if="{{formEmojiOpen}}" scroll-y class="gs-emojis">
+        <view class="gs-emojis-inner">
+          <view
+            wx:for="{{giftEmojis}}"
+            wx:key="*this"
+            class="gs-emoji {{item === formIcon ? 'on' : ''}}"
+            hover-class="gs-emoji-hover"
+            data-e="{{item}}"
+            bind:tap="onFormEmoji"
+          >{{item}}</view>
+        </view>
+      </scroll-view>
+      <input
+        class="gs-input"
+        placeholder="礼物名称，如：贴纸一套"
+        value="{{formName}}"
+        bindinput="onFormName"
+        bindblur="onFormName"
+        maxlength="20"
+      />
+      <input
+        class="gs-input"
+        type="number"
+        placeholder="兑换星星数，如：20"
+        value="{{formCost}}"
+        bindinput="onFormCost"
+        bindblur="onFormCost"
+        maxlength="4"
+      />
+      <view class="gs-actions">
+        <view class="gs-btn" hover-class="act-hover" bind:tap="closeForm">取消</view>
+        <view class="gs-btn primary" hover-class="act-hover" bind:tap="confirmForm">确定</view>
+      </view>
+    </view>
+  </view>
+
+  <view class="hint pad-h">点「想要」进心愿单，攒够星星就能兑换礼物 🎁</view>
+</block>

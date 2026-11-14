@@ -45,20 +45,22 @@ test("dp-editor 打印面板：预览图 + 方向切换 + 两个出口", () => {
   let pageDef = null;
   const file = path.join(ROOT, "pages/dp-editor/dp-editor.js");
   const code = fs.readFileSync(file, "utf8");
+  // 同步放行 setTimeout：openPrint 里的预览绘制立即执行，便于断言
+  const syncTimer = (fn) => {
+    fn();
+    return 0;
+  };
+  const sandboxGlobals = { wx: wxStub, setTimeout: syncTimer, clearTimeout: () => {} };
   const sb = {
     console,
-    // 同步放行 setTimeout：openPrint 里的预览绘制立即执行，便于断言
-    setTimeout: (fn) => {
-      fn();
-      return 0;
-    },
+    setTimeout: syncTimer,
     clearTimeout: () => {},
     wx: wxStub,
     module: { exports: {} },
     require: (name) => {
       const key = name.replace(/^(\.\.\/)+/, "").replace(/^\.\//, "");
       if (stubs[key]) return stubs[key];
-      return loadReal(path.resolve(path.dirname(file), name), null);
+      return loadReal(path.resolve(path.dirname(file), name), stubs, sandboxGlobals);
     },
     Page: (def) => {
       pageDef = def;
@@ -87,8 +89,8 @@ test("dp-editor 打印面板：预览图 + 方向切换 + 两个出口", () => {
   assert.equal(preview.drawn, 1, "打开面板应画一次预览");
   assert.equal(preview.lastOrient, "landscape", "预览与纸张方向无关（固定按横版纸条画）");
   // 显示尺寸走 setData 数据绑定（node.style 在 canvas 2d 上不生效会把竖条拉宽扁）
-  assert.equal(page.data.previewW, 140, "预览宽 140px");
-  assert.equal(page.data.previewH, 220, "预览高按纸条比例（800×140/508）");
+  assert.equal(page.data.previewW, 200, "预览宽 200px（放大后纸条不再被过度压缩）");
+  assert.equal(page.data.previewH, 315, "预览高按纸条比例（800×200/508）");
   // 切方向不重绘预览（横纵向只是纸张方向，图片不变）
   page.setOrient({ currentTarget: { dataset: { o: "portrait" } } });
   assert.equal(page.data.printOrient, "portrait");
@@ -100,4 +102,9 @@ test("dp-editor 打印面板：预览图 + 方向切换 + 两个出口", () => {
   page.onPrintPdf();
   assert.equal(page.data.showPrint, false);
   assert.deepEqual(calls.pdf, ["landscape"]);
+  // 小屏（如 568px 高的 SE）自动收窄预览，避免加长后的面板顶出屏幕
+  wxStub.getWindowInfo = () => ({ windowHeight: 568 });
+  page.openPrint();
+  assert.ok(page.data.previewH >= 220 && page.data.previewH <= 240, "小屏预览高度自动收敛");
+  assert.ok(page.data.previewW < 200, "小屏预览宽度同步收敛");
 });

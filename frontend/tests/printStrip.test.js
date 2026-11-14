@@ -247,18 +247,43 @@ test("drawPreview：超长文本不得画出单元格（缩字号/截断兜底�
     "landscape"
   );
   const texts = ctxRef.ctx.calls.filter((c) => c[0] === "fillText");
-  // 副标题 37 字符 × 20px = 740 > 内宽 448 → 必须截断
+  // 副标题现在是「周日 · 2 项」这类短文案，不再含开始/结束时刻
   const sub = texts.find((c) => String(c[1]).startsWith("周日"));
-  assert.ok(sub && String(sub[1]).endsWith("…"), "副标题超宽应被截断");
+  assert.ok(sub, "副标题应存在");
+  assert.match(String(sub[1]), /项/);
+  assert.ok(
+    !String(sub[1]).includes("开始") && !String(sub[1]).includes("结束"),
+    "副标题不得含开始/结束"
+  );
   // 超长任务名不允许完整画出单元格
   assert.ok(
     !texts.some((c) => c[1] === "超级无敌长的任务名称一定要超过单元格边框宽度"),
     "超长任务名不得完整画出单元格"
   );
-  // 时间列文本超宽（fake 下 220px > 列宽 115px）也被截断，不允许完整出现
-  const time = texts.find((c) => String(c[1]).startsWith("09:"));
-  assert.ok(time, "时间文本应存在");
-  assert.ok(!String(time[1]).includes("09:30"), "时间文本超宽应被截断");
+});
+
+test("纸条不展示时间：表头只有「任务」列，不画时间列与列分隔线", () => {
+  const ps = loadPrintStrip(makeWx({ toasts: [], saved: [], modals: [], opened: [] }));
+  const log = { ctx: null };
+  const node = {
+    width: 0,
+    height: 0,
+    style: {},
+    getContext: () => (log.ctx = fakeCtx()),
+  };
+  ps.drawPreview(makePage(VIEW), node, "landscape");
+  const texts = log.ctx.calls.filter((c) => c[0] === "fillText").map((c) => String(c[1]));
+  assert.ok(texts.includes("任务"), "表头应有「任务」");
+  assert.ok(!texts.includes("时间"), "表头不得有「时间」列");
+  assert.ok(!texts.some((t) => /\d{2}:\d{2}/.test(t)), "纸条上不得出现任何时刻文本");
+  assert.ok(!texts.some((t) => t.includes("分钟")), "纸条上不得出现时长文本");
+  // 不画时间列的竖直分隔线（双线/页脚线都是水平线：x 变、y 不变）
+  const vertical = log.ctx.calls.filter((c, i, all) => {
+    if (c[0] !== "moveTo") return false;
+    const next = all[i + 1];
+    return next && next[0] === "lineTo" && next[1] === c[1] && next[2] !== c[2];
+  });
+  assert.equal(vertical.length, 0, "纸条里不应再有竖线（时间列分隔线）");
 });
 
 test("空任务：不渲染、不落盘", () => {
