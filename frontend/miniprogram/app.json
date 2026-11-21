@@ -4,6 +4,8 @@
     "pages/mine/mine",
     "pages/dp-select/dp-select",
     "pages/dp-editor/dp-editor",
+    "pages/goals/goals",
+    "pages/goal-detail/goal-detail",
     "pages/gifts/gifts",
     "pages/wishlist/wishlist",
     "pages/es-home/es-home",

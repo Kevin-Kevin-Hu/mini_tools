@@ -1,0 +1,310 @@
+/* 目标模块共用样式：goal-detail.wxss 通过 @import 复用这一份基础类 */
+
+.pad {
+  padding: 48rpx 32rpx;
+}
+.grow {
+  flex: 1;
+}
+.act {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10rpx 26rpx;
+  border-radius: 999rpx;
+  font-size: 24rpx;
+  line-height: 1.3;
+  white-space: nowrap;
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  background: #fff;
+  color: var(--brand);
+  border: 1rpx solid var(--line);
+}
+.act.primary {
+  background: var(--brand);
+  color: #fff;
+  border: none;
+}
+.act.danger {
+  color: var(--danger);
+  border-color: #f2c7c4;
+}
+.act-hover {
+  opacity: 0.6;
+}
+
+/* ---------- 顶部 ---------- */
+.hero {
+  padding: 28rpx 24rpx 20rpx;
+}
+.hero-row {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+}
+.chip {
+  background: #eef3fe;
+  color: var(--brand);
+  font-weight: 700;
+  border-radius: 999rpx;
+  padding: 12rpx 24rpx;
+  font-size: 26rpx;
+  white-space: nowrap;
+}
+.ov {
+  margin-top: 26rpx;
+  display: flex;
+  align-items: baseline;
+  gap: 16rpx;
+}
+.ov-num {
+  font-size: 72rpx;
+  font-weight: 800;
+  color: var(--brand);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.ov-unit {
+  font-size: 32rpx;
+  margin-left: 4rpx;
+}
+.ov-lbl {
+  font-size: 24rpx;
+  color: var(--muted);
+}
+
+/* ---------- 表单 ---------- */
+.form .lbl {
+  font-size: 24rpx;
+  color: var(--muted);
+  margin: 18rpx 0 10rpx;
+}
+.form .lbl:first-child {
+  margin-top: 0;
+}
+.inp {
+  background: #f7f9ff;
+  border: 1rpx solid var(--line);
+  border-radius: 14rpx;
+  padding: 20rpx 24rpx;
+  font-size: 28rpx;
+  box-sizing: border-box;
+  width: 100%;
+}
+.form .btn {
+  width: 100%;
+  margin-top: 26rpx;
+}
+
+/* ---------- 目标卡片 ---------- */
+.gcard {
+  background: #fff;
+  border: 1rpx solid var(--line);
+  border-radius: 24rpx;
+  padding: 26rpx 28rpx;
+  margin: 0 24rpx 20rpx;
+}
+.g-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 16rpx;
+}
+.g-icon {
+  font-size: 40rpx;
+  line-height: 1.2;
+}
+.g-main {
+  flex: 1;
+  min-width: 0;
+}
+.g-title {
+  font-size: 32rpx;
+  font-weight: 700;
+  line-height: 1.35;
+  word-break: break-all;
+}
+.g-sub {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8rpx;
+  margin-top: 8rpx;
+}
+.g-pct {
+  font-size: 26rpx;
+  font-weight: 700;
+  color: var(--brand);
+  font-variant-numeric: tabular-nums;
+}
+.dot,
+.g-due {
+  font-size: 22rpx;
+  color: var(--muted);
+}
+.g-tools {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  flex: 0 0 auto;
+}
+.fold {
+  font-size: 22rpx;
+  color: var(--muted);
+  padding: 6rpx 10rpx;
+}
+.del {
+  font-size: 26rpx;
+  color: #b9c0cc;
+  padding: 4rpx 8rpx;
+}
+
+/* ---------- 进度条 ---------- */
+.bar {
+  height: 12rpx;
+  background: #eef1f6;
+  border-radius: 999rpx;
+  overflow: hidden;
+  margin-top: 18rpx;
+}
+.bar-in {
+  height: 100%;
+  background: var(--brand);
+  border-radius: 999rpx;
+  transition: width 0.3s ease;
+}
+.stale {
+  font-size: 22rpx;
+  color: #97a0ae;
+  margin-top: 10rpx;
+}
+
+/* ---------- 节奏标签 ---------- */
+.pace {
+  font-size: 22rpx;
+  padding: 2rpx 12rpx;
+  border-radius: 8rpx;
+  margin-left: 6rpx;
+}
+.pace.behind {
+  color: var(--danger);
+  background: #fdeceb;
+}
+.pace.ahead {
+  color: var(--green);
+  background: var(--green-bg);
+}
+.pace.on {
+  color: var(--muted);
+  background: #f1f3f7;
+}
+
+/* ---------- 子目标 ---------- */
+.kids {
+  margin-top: 18rpx;
+  padding-top: 6rpx;
+  border-top: 1rpx dashed var(--line);
+}
+.kid {
+  padding: 16rpx 0 12rpx;
+}
+.kid-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+}
+.kid-name {
+  font-size: 26rpx;
+  color: #2b3446;
+  flex: 1;
+  min-width: 0;
+}
+.kid-pct {
+  font-size: 26rpx;
+  font-weight: 700;
+  color: var(--brand);
+  font-variant-numeric: tabular-nums;
+}
+.kid-bar {
+  height: 8rpx;
+  background: #eef1f6;
+  border-radius: 999rpx;
+  overflow: hidden;
+  margin: 10rpx 0 8rpx;
+}
+.kid-bar-in {
+  height: 100%;
+  background: #7aa7f5;
+  border-radius: 999rpx;
+}
+.kid-meta {
+  font-size: 22rpx;
+  color: var(--muted);
+}
+
+/* ---------- 空态 / 提示 ---------- */
+.empty-ico {
+  font-size: 72rpx;
+  text-align: center;
+}
+.empty-t {
+  text-align: center;
+  font-size: 30rpx;
+  font-weight: 700;
+  margin: 12rpx 0 10rpx;
+}
+.tip {
+  margin: 0 24rpx 20rpx;
+  padding: 16rpx 22rpx;
+  background: var(--orange-bg);
+  color: #8a5a00;
+  border-radius: 14rpx;
+  font-size: 24rpx;
+  line-height: 1.5;
+}
+
+/* ---------- 已完成 / 已归档 ---------- */
+.done-sec {
+  margin: 8rpx 24rpx 40rpx;
+}
+.done-h {
+  display: flex;
+  align-items: center;
+  font-size: 24rpx;
+  color: var(--muted);
+  padding: 14rpx 4rpx;
+}
+.done-tg {
+  color: var(--brand);
+}
+.done-row {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  padding: 16rpx 4rpx;
+  border-bottom: 1rpx solid #f2f4f8;
+}
+.done-ico {
+  font-size: 28rpx;
+}
+.done-name {
+  font-size: 27rpx;
+  color: #7a8496;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.done-tag {
+  font-size: 21rpx;
+  color: var(--green);
+  background: var(--green-bg);
+  border-radius: 8rpx;
+  padding: 4rpx 12rpx;
+  flex: 0 0 auto;
+}
+.done-tag.off {
+  color: var(--muted);
+  background: #f1f3f7;
+}

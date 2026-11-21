@@ -1,6 +1,8 @@
 <view wx:if="{{loading}}" class="hint pad">加载中…</view>
 <view wx:elif="{{error}}" class="hint pad">出错：{{error}}</view>
 <block wx:else>
+  <!-- 切天只给一个不占布局的浮层提示；页面主体保持挂载，不随日期切换重建 -->
+  <view wx:if="{{switching}}" class="day-switching">切换中…</view>
   <!-- 头部：孩子头像 + 星星 + 日期条 + 工具行（单页模式，不再吸顶） -->
   <view class="card hd">
     <view class="hd-row">
@@ -132,6 +134,14 @@
           <view class="v-mini v-mini-del" data-i="{{index}}" hover-class="v-mini-hover" catch:tap="delTask">✕</view>
         </view>
         <view class="v-detail" wx:if="{{item.detail}}">{{item.detail}}</view>
+        <!-- 这条任务在推进哪个目标：目标系统唯一被日常感知到的出口 -->
+        <view
+          wx:if="{{item.goalLabel}}"
+          class="t-goal"
+          data-gid="{{item.goalId}}"
+          hover-class="t-goal-hover"
+          catch:tap="openGoal"
+        >🎯 {{item.goalLabel}}</view>
         <view class="t-line">
           <text class="status-tag st-{{item.actCls}}">{{item.statusLabel}}</text>
           <text class="t-dur">{{item.detailText}}</text>
@@ -247,7 +257,7 @@
           value="{{sheet.title}}"
           bindinput="onSheetTitle"
           bind:blur="onSheetTitleBlur"
-          adjust-position="{{false}}"
+          adjust-position="{{true}}"
           cursor-spacing="24"
         />
         <view class="lbl">详情（可选）</view>
@@ -257,7 +267,8 @@
           value="{{sheet.detail}}"
           bindinput="onSheetDetail"
           bind:blur="onSheetDetailBlur"
-          adjust-position="{{false}}"
+          adjust-position="{{true}}"
+          cursor-spacing="24"
           auto-height
         />
 
@@ -292,6 +303,15 @@
               catch:tap="onSheetCategory"
             >{{c}}</view>
           </view>
+        </view>
+        <!-- 所属目标：挂上去之后完成这条任务，目标进度会自动往上走 -->
+        <view class="ctl" wx:if="{{sheet.kind === 'task'}}">
+          <view class="lbl" style="margin-bottom:0">所属目标</view>
+          <picker mode="selector" range="{{sheetGoalOptions}}" range-key="text" bindchange="onGoalPick">
+            <view class="goal-pick">
+              {{sheet.goalLabel ? '🎯 ' + sheet.goalLabel : '不关联目标'}} ▾
+            </view>
+          </picker>
         </view>
 
         <!-- 复制/插入/移动/删除只对已存在的任务有意义；新建态先保存才能操作 -->

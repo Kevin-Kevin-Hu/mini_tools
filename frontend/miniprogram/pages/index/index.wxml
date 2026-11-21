@@ -12,6 +12,15 @@
   <view class="tool-arrow">›</view>
 </view>
 
+<view class="tool-card" bind:tap="goGoals">
+  <view class="tool-ico">🎯</view>
+  <view class="tool-main">
+    <view class="tool-name">目标</view>
+    <view class="tool-desc">把一段时间想做成的事拆成子目标和任务，完成度按权重自动汇总</view>
+  </view>
+  <view class="tool-arrow">›</view>
+</view>
+
 <view class="tool-card" bind:tap="goEqualSub">
   <view class="tool-ico">⚖️</view>
   <view class="tool-main">

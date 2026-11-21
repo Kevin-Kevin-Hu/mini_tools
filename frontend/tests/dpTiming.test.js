@@ -58,7 +58,11 @@ function makePage(tasks, extra = {}) {
       this._deltas.push(d);
       this.data.stars += d;
     },
-    scheduleSave() {
+    // 新模型：每次操作即时落库。persist/persistOrder 都计一次保存。
+    persist() {
+      this._saves += 1;
+    },
+    persistOrder() {
       this._saves += 1;
     },
     applyStarEvent(payload) {
@@ -312,9 +316,13 @@ test("新建态下复制/移动/删除不会误伤已有任务", () => {
   assert.equal(p.data.sheetOpen, true, "误触也不能把草稿关掉丢掉");
 });
 
-test("页面守卫：离开页面不把未确认的新建草稿落库；WXML 新建态隐藏计时/操作区", () => {
+test("页面守卫：没有 flushAll 兜底，未确认的新建草稿取消即丢弃；WXML 新建态隐藏计时/操作区", () => {
   const js = fs.readFileSync(path.join(ROOT, "pages/dp-editor/dp-editor.js"), "utf8");
-  assert.ok(/sheetOpen && !this\._sheetIsNew/.test(js), "flushAll 必须排除新建态");
+  assert.ok(!js.includes("flushAll"), "编辑已即时落库，不再有离开兜底整批写");
+  assert.ok(
+    /persist\(index\)/.test(js) && /persistOrder\(\)/.test(js),
+    "必须是即时单条 / 定序落库"
+  );
   const wxml = fs.readFileSync(path.join(ROOT, "pages/dp-editor/dp-editor.wxml"), "utf8");
   assert.equal((wxml.match(/wx:if="\{\{!sheetIsNew\}\}"/g) || []).length, 2);
   assert.ok(wxml.includes("任务名称（必填）"));

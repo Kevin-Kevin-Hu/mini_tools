@@ -50,7 +50,7 @@ function end(page) {
   page.setData({ dragging: -1 });
   page._rects = null;
   page._dragEndedAt = Date.now();
-  page.scheduleSave();
+  page.persistOrder(); // 松手即定序落库（一次拖动 = 一次整批 upsert，不删行）
 }
 
 function justEnded(page) {

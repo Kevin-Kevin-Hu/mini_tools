@@ -34,15 +34,35 @@ function timingInfo(t, now) {
   };
 }
 
-// 浮层绑定用的副本，补齐 WXML 需要但任务定义里没有的展示字段
-function viewOf(t) {
+// 浮层绑定用的副本，补齐 WXML 需要但任务定义里没有的展示字段。
+// goalLabel 由 page._goalTitles 现查：任务只存 goal_id，目标改名后这里自动跟上。
+function viewOf(t, page) {
   const card = timing.cardOf(t, store.stamp());
+  const titles = (page && page._goalTitles) || {};
+  // 兜底从 sheetGoals 里找：_goalTitles 还没加载完时（进页面立刻点任务）也不显示空白
+  let label = (t.goal_id && titles[t.goal_id]) || "";
+  if (!label && t.goal_id && page) {
+    const hit = (page.data.sheetGoals || []).filter((g) => g.id === t.goal_id)[0];
+    label = hit ? hit.title : "";
+  }
   return {
     ...t,
     icon: t.icon || "🌟",
     iconBg: logic.avatarOf(t.icon).bg,
     statusCls: card.actCls,
+    goalLabel: label,
+    hasGoal: !!t.goal_id,
   };
+}
+
+// 所属目标：用 picker 而不是 actionSheet —— showActionSheet 的 itemList 最多 6 项，
+// 目标一多整个选择器就点不开了（微信会静默失败）。
+// 选中值 0 是「不关联」，其余按 sheetGoalOptions 的顺序取 id。
+function onGoalPick(page, e) {
+  const opts = page.data.sheetGoalOptions || [];
+  const hit = opts[Number(e.detail.value)];
+  if (!hit) return;
+  patch(page, "goal_id", hit.id || null);
 }
 
 function openPanel(page, index) {
@@ -55,7 +75,7 @@ function openPanel(page, index) {
     sheetOpen: true,
     sheetIsNew: false,
     sheetIndex: index,
-    sheet: viewOf(page._sheet),
+    sheet: viewOf(page._sheet, page),
     sheetTiming: timingInfo(t, store.stamp()),
     avaGridOpen: false,
     avatarOptions: logic.avatarOptions(t.icon),
@@ -83,7 +103,7 @@ function sync(page) {
   if (!t) return closePanel(page);
   page._sheet = { ...t, events: (t.events || []).slice() };
   page.setData({
-    sheet: viewOf(page._sheet),
+    sheet: viewOf(page._sheet, page),
     sheetTiming: timingInfo(t, store.stamp()),
   });
 }
@@ -97,10 +117,10 @@ function input(page, field, e) {
 function patch(page, key, value) {
   if (!page._sheet) return;
   page._sheet[key] = value;
-  page.setData({ sheet: viewOf(page._sheet) });
+  page.setData({ sheet: viewOf(page._sheet, page) });
 }
 
-// 保存：先校验标题，再把草稿写回 tasks（新建态此时才真正追加），一次落库。
+// 保存：先校验标题，再把草稿写回 tasks（新建态此时才真正追加），立即单条落库。
 // 返回 false 表示校验没过：浮层保持打开，绝不改 tasks、绝不落库。
 function save(page) {
   const i = page.data.sheetIndex;
@@ -116,32 +136,34 @@ function save(page) {
     return false;
   }
   next.title = title;
+  let rewardViaRpc = false;
+  let insertAt = -1;
   if (isNew) {
     const arr = [...page.data.tasks];
-    const at =
+    insertAt =
       Number.isInteger(page._sheetInsertAt) &&
       page._sheetInsertAt >= 0 &&
       page._sheetInsertAt <= arr.length
         ? page._sheetInsertAt
         : arr.length;
-    arr.splice(at, 0, next);
+    arr.splice(insertAt, 0, next);
     page.setData({ tasks: arr });
   } else {
     const old = page.data.tasks[i];
     // 已完成的任务改了奖励：差额走原子事务（任务行 + 积分流水 + 余额），
-    // 不再只改本地 stars 然后防抖整份 meta 覆盖。
+    // 那次 RPC 已把任务行写库，本函数就不再重复写这条。
     const from = Number(old.reward) || 0;
     const to = Number(next.reward) || 0;
-    if (from !== to && timing.normalizeStatus(old) === timing.STATUS.DONE) {
-      const delta = to - from;
-      page.applyStarDelta(delta); // 仅本地乐观显示
+    rewardViaRpc = from !== to && timing.normalizeStatus(old) === timing.STATUS.DONE;
+    if (rewardViaRpc) {
+      page.applyStarDelta(to - from); // 仅本地乐观显示
       page.applyStarEvent({
         eventId: ledger.adjustIdOf(old.tid, from, to, store.nonce()),
         childId: page.data.userId,
         planId: page.data.planId,
         tid: old.tid,
         task: next,
-        delta,
+        delta: to - from,
         kind: "adjust",
         ref: { from, to, tid: old.tid },
       });
@@ -152,7 +174,13 @@ function save(page) {
   }
   closePanel(page);
   tm.refresh(page);
-  page.scheduleSave();
+  // 每次点「保存」立即落库：新建插到中间改变了 ord 就整批定序，其余单条写。
+  if (rewardViaRpc) return true;
+  if (isNew && insertAt < page.data.tasks.length - 1) {
+    page.persistOrder();
+  } else {
+    page.persist(isNew ? page.data.tasks.length - 1 : i);
+  }
   return true;
 }
 
@@ -167,7 +195,7 @@ function addAndOpen(page, task, at) {
     sheetOpen: true,
     sheetIsNew: true,
     sheetIndex: -1,
-    sheet: viewOf(t),
+    sheet: viewOf(t, page),
     sheetTiming: timingInfo(t, store.stamp()),
     avaGridOpen: false,
     avatarOptions: logic.avatarOptions(t.icon),
@@ -271,6 +299,7 @@ module.exports = {
   onReward,
   toggleAvaGrid,
   pickAva,
+  onGoalPick,
   undoStart,
   undoFinish,
   finishDirect,

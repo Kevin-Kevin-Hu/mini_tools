@@ -14,11 +14,13 @@ const copy = require("./dpCopy");
 const tm = require("./dpTiming");
 const sheet = require("./dpSheet");
 const ledger = require("../../utils/starLedger");
+const tree = require("../../utils/goalTree");
 const { SUBJECTS, CATEGORIES, DEFAULT_REWARD, blankTask } = logic;
 
 Page({
   data: {
     loading: true,
+    switching: false, // 切天专用：只开一个不占布局的提示，不动控制整页骨架的 loading
     error: "",
     planId: null,
     plan: null,
@@ -41,6 +43,9 @@ Page({
     categories: CATEGORIES,
     rewardDefault: DEFAULT_REWARD,
     stars: 0,
+    // 任务可以挂到某个目标上（浮层里的「所属目标」选择器）
+    sheetGoals: [],
+    sheetGoalOptions: [{ id: "", text: "不关联目标" }],
     // 头部：孩子头像 / 名字 / 日期条 / 月历 / 复制
     users: [],
     childName: "",
@@ -72,11 +77,13 @@ Page({
 
   onLoad(query) {
     this.setData({ planId: query.planId, userName: decodeURIComponent(query.user || "") });
-    this._saveTimer = null;
     this.load();
   },
 
   async load() {
+    // 云端任务还没读到之前，data.tasks 是空数组。此时任何整批保存都必须禁止，
+    // 否则会把「空」当成用户的意思写回去（历史事故：任务全被清掉）。
+    this._tasksLoaded = false;
     try {
       const d = await api.dp.plan(this.data.planId);
       this.setData({
@@ -87,14 +94,89 @@ Page({
         userId: d.plan.user_id,
         dateText: header.dateTextOf(d.plan.plan_date),
       });
+      this._tasksLoaded = true;
       this.refresh();
       this.loadCommon();
       this.loadStars();
+      this.loadGoals(d.plan.user_id);
       header.loadHeader(this);
       tm.startTimers(this);
     } catch (e) {
       this.setData({ loading: false, error: e.message });
     }
+  },
+
+  // 就地切到另一天的计划：只重拉计划 + 任务，不重建页面。
+  // 头像 / 星星 / 常用任务 / 目标名都与「哪一天」无关，沿用已有数据；
+  // 日期条与月历是纯本地计算（renderWeek/renderCalendar），用缓存的 _plansByDate 即可。
+  async switchPlan(planId, date) {
+    if (!planId || planId === this.data.planId) return;
+    // 不能用 loading：它在 WXML 里控制整页骨架，置 true 会卸载整页内容，
+    // 视觉上等于「整页刷新」。这里只开一个不占布局的轻量提示。
+    this.setData({ switching: true, error: "", showCalendar: false, showCopy: false });
+    sheet.closePanel(this); // 切走时未保存的草稿按「取消」丢弃
+    // 等上一页在飞的写排空再换 planId：队列里的 job 执行时读 this.data.planId，
+    // 若此刻已换成新 id，旧任务会被写到新计划上（串页）。
+    if (this._writeChain) await this._writeChain.catch(() => {});
+    this._tasksLoaded = false; // 切页期间任何保存请求都被 persist/persistOrder 拦下
+    try {
+      const d = await api.dp.plan(planId);
+      this.setData({
+        switching: false,
+        planId,
+        plan: d.plan,
+        tasks: store.hydrate(d.plan.id, d.tasks),
+        userId: d.plan.user_id,
+        dateText: header.dateTextOf(d.plan.plan_date),
+      });
+      // 新建的那天头部缓存里还没有，补一条，日期条才会亮起来
+      if (date && this._plansByDate && !this._plansByDate[date]) {
+        this._plansByDate[date] = { id: planId, plan_date: date, tasks: [] };
+      }
+      this._tasksLoaded = true;
+      this.refresh();
+      header.renderWeek(this);
+      header.renderCalendar(this);
+      header.ensureFlags(this); // 新日期可能超出旧缓存，异步补齐标记并重绘
+      tm.startTimers(this);
+    } catch (e) {
+      // 切天失败只提示：error 也是 WXML 的整页分支，设了会把整页换成错误页
+      this.setData({ switching: false });
+      wx.showToast({ title: (e && e.message) || "切换失败", icon: "none" });
+    }
+  },
+
+  // 目标名映射：任务卡上显示「🎯 应用题突破」，删任务时提示会影响哪个目标。
+  // 目标只是附加信息，取不到（比如还没建表）不能影响每日计划本身。
+  async loadGoals(uid) {
+    if (!uid) return;
+    try {
+      const goals = await api.dp.goals(uid);
+      const alive = (goals || []).filter((g) => g && g.status !== "archived");
+      this._goals = goals || [];
+      this._goalTitles = tree.titleMap(goals);
+      this.setData({
+        sheetGoals: alive.map((g) => ({ id: g.id, title: g.title || "未命名目标" })),
+        // picker 的第一项固定是「不关联」：任务默认不属于任何目标
+        sheetGoalOptions: [{ id: "", text: "不关联目标" }].concat(
+          alive.map((g) => ({ id: g.id, text: g.title || "未命名目标" }))
+        ),
+      });
+      this.refresh();
+    } catch (_e) {
+      this._goals = [];
+      this._goalTitles = {};
+      this.setData({ sheetGoals: [], sheetGoalOptions: [{ id: "", text: "不关联目标" }] });
+    }
+  },
+
+  // 任务卡上的目标标签：点它直接进目标详情
+  openGoal(e) {
+    const id = e.currentTarget.dataset.gid;
+    if (!id) return;
+    wx.navigateTo({
+      url: `/pages/goal-detail/goal-detail?id=${id}&uid=${this.data.userId || ""}`,
+    });
   },
 
   // ---------- 星星余额 ----------
@@ -217,6 +299,9 @@ Page({
   onSheetCategory(e) {
     sheet.onCategory(this, e);
   },
+  onGoalPick(e) {
+    sheet.onGoalPick(this, e);
+  },
   toggleAvaGrid() {
     sheet.toggleAvaGrid(this);
   },
@@ -316,35 +401,35 @@ Page({
     printPanel.exportPdf(this);
   },
 
-  // ---------- 保存 ----------
-  scheduleSave() {
-    if (this._saveTimer) clearTimeout(this._saveTimer);
-    this._saveTimer = setTimeout(() => this.doSave(), 400);
-  },
-  doSave() {
+  // ---------- 保存：每次操作即时落库，没有防抖、没有离开兜底 ----------
+  // 单条编辑：把这一条立即 upsert。ord 取当前数组下标，顺序不会丢。
+  persist(index) {
+    if (!this._tasksLoaded) return;
+    const t = this.data.tasks[index];
+    if (!t) return;
     return this.enqueueWrite(async () => {
-      await api.dp.saveTasks(this.data.planId, this.stripTasks());
+      // 执行时重读，避免队列里排了旧快照
+      const cur = this.data.tasks[index];
+      if (!cur) return;
+      await api.dp.saveTask(this.data.planId, { ...cur, ord: index });
       this.setData({ saveState: "saved" });
     });
   },
-  stripTasks() {
-    return (this.data.tasks || []).map(store.serialize);
-  },
-  async flushAll() {
-    // 顺序要紧：先把浮层草稿并进 tasks（sheet.save 内部会 scheduleSave 挂定时器），
-    // 再清掉定时器，最后由串行队列统一落库一次，避免重复写或丢字。
-    // 新建态例外：没点「保存」就离开 = 按「取消」处理，绝不把草稿写进计划。
-    if (this.data.sheetOpen && !this._sheetIsNew) sheet.save(this);
-    if (this._saveTimer) clearTimeout(this._saveTimer);
-    this._saveTimer = null;
-    // stars 不再由前端写（账本函数负责），这里只落任务
-    await this.enqueueWrite(() => api.dp.saveTasks(this.data.planId, this.stripTasks()));
+  // 增删 / 复制 / 拖动排序：一次操作涉及多条 ord，整批 upsert 重写 ord
+  // （纯 upsert 不删行，仍是一次操作一次落库，不是旧的「攒着整批覆盖」）。
+  persistOrder() {
+    if (!this._tasksLoaded) return;
+    return this.enqueueWrite(async () => {
+      const tasks = (this.data.tasks || []).map((t, i) => ({ ...t, ord: i }));
+      await api.dp.saveTasks(this.data.planId, tasks);
+      this.setData({ saveState: "saved" });
+    });
   },
 
   onUnload() {
     stars.stopTimers(this);
     tm.stopTimers(this);
-    this.flushAll();
+    // 每条编辑在操作时已经即时落库，卸载时不再兜底写。
   },
   onHide() {
     tm.stopTimers(this);

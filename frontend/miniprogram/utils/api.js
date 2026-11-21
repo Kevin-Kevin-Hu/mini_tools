@@ -4,6 +4,7 @@ const { cloud } = require("./cloud");
 const { checkNickname } = require("./nickname");
 const timing = require("./taskTiming");
 const store = require("./taskEventStore");
+const buildGoalApi = require("./goalApi");
 
 function fail(error) {
   if (!error) return null;
@@ -250,6 +251,18 @@ const dp = {
     });
     return rows.map((r) => ({ ...r, tasks: byPlan[r.id] || [] }));
   },
+  // 首页进每日计划专用：只查指定日期有没有计划、拿到 id。
+  // 只取 id/plan_date 两列，不拉 task_items 正文——plans() 为找「今天那条」
+  // 会把所有计划的任务整包拉回来，是进页面慢的一大块。
+  async planIdByDate(childUserId, date) {
+    const { data, error } = await cloud.database
+      .from("plans")
+      .select("id, plan_date")
+      .eq("child_user_id", childUserId)
+      .eq("plan_date", date);
+    if (error) throw fail(error);
+    return (data || [])[0] || null;
+  },
   async taskItems(planId) {
     const { data, error } = await cloud.database
       .from("task_items")
@@ -260,11 +273,44 @@ const dp = {
     return (data || []).map(rowToTask);
   },
   async plan(id) {
-    const { data, error } = await cloud.database.from("plans").select("*").eq("id", id).single();
+    // 两个查询都只依赖传入的 id，并行发出：切天加载的关键路径少一次串行往返。
+    const [res, tasks] = await Promise.all([
+      cloud.database.from("plans").select("*").eq("id", id).single(),
+      dp.taskItems(id),
+    ]);
+    const { data, error } = res;
     if (error) throw fail(error);
     const row = data;
-    const tasks = await dp.taskItems(id);
     return { plan: { ...row, user_id: row.child_user_id, tasks }, tasks };
+  },
+
+  // 头部日期条 / 月历专用：只需要「哪天有计划、是否全完成」。
+  // dates 传当前页面真正可见的日期（日期条 + 月历格子），只查这些天；
+  // 不传则兼容旧行为（全量）。只取 plan_date 与 status 两列，不拉任务正文。
+  // 返回结构与 plans() 对齐（每项带 tasks:[{status}]），decorateDay/monthCells 可直接用。
+  async planDayFlags(childUserId, dates) {
+    let query = cloud.database
+      .from("plans")
+      .select("id, plan_date")
+      .eq("child_user_id", childUserId);
+    if (Array.isArray(dates) && dates.length) query = query.in("plan_date", dates);
+    const { data, error } = await query;
+    if (error) throw fail(error);
+    const rows = data || [];
+    if (!rows.length) return [];
+    const { data: items, error: e2 } = await cloud.database
+      .from("task_items")
+      .select("plan_id, status")
+      .in(
+        "plan_id",
+        rows.map((r) => r.id)
+      );
+    if (e2) throw fail(e2);
+    const byPlan = {};
+    (items || []).forEach((r) => {
+      (byPlan[r.plan_id] = byPlan[r.plan_id] || []).push({ status: r.status });
+    });
+    return rows.map((r) => ({ ...r, tasks: byPlan[r.id] || [] }));
   },
   async createPlan(childUserId, planDate, firstStart) {
     const { data, error } = await cloud.database
@@ -287,9 +333,12 @@ const dp = {
     const srcTasks = await dp.taskItems(id);
     // 复制的是「任务定义」，不是计时记录：新的一天全部回到待开始，
     // 清空起止时间/事件、重新生成 tid（否则新旧两天的计时挂同一条事件链）。
+    // goal_id 必须清空：目标进度按「完成数 ÷ 分母」算，把同一目标的任务
+    // 复制一份会让任务实例翻倍、进度凭空掉一半（删掉反而虚涨）。
     const tasks = srcTasks.map((t) => ({
       ...t,
       tid: timing.newTid(),
+      goal_id: null,
       ...timing.freshFields(),
       done: 0,
     }));
@@ -317,11 +366,22 @@ const dp = {
   },
   // 整批保存（增删 / 拖动 / 普通编辑）：一个事务内按 tid upsert 单行，
   // 不再整体覆盖 plans.tasks jsonb 数组。
+  // 批量 upsert：只写传入的任务，绝不删除任何行。传空数组 = 什么都不做。
   async saveTasks(id, tasks) {
     return rpc("save_task_items", {
       p_plan_id: id,
       p_items: (tasks || []).map(toDbTask),
     });
+  },
+  // 单条即时保存：每次编辑动作落一条。内部仍是同一 upsert 函数，传单元素数组。
+  // 这样没有「攒一堆最后整批写」的窗口，也就不需要 flushAll 兜底。
+  async saveTask(id, task) {
+    if (!task) return 0;
+    return this.saveTasks(id, [task]);
+  },
+  // 删除单条任务：唯一会删 task_items 的入口。删任务不撤星（积分账本 append-only）。
+  async deleteTask(planId, tid) {
+    return rpc("delete_task_item", { p_plan_id: planId, p_tid: tid });
   },
   // 状态转换 / 补录 / 改奖励：任务行 + 积分流水 + 余额，一次请求一个事务。
   async applyStarEvent(a) {
@@ -378,6 +438,10 @@ const dp = {
     if (error) throw fail(error);
   },
 };
+
+// 目标树的数据访问单独成文件（goalApi.js）：api.js 已接近 500 行上限。
+// 挂回同一个 dp 命名空间，页面仍然只用 api.dp.xxx 一个入口。
+Object.assign(dp, buildGoalApi({ cloud, fail, rowToTask, dp }));
 
 // ---------- experiments（等量代换记录） ----------
 async function addExperiment(toolId, params, result, correct) {

@@ -113,6 +113,27 @@ CI（`.github/workflows/ci.yml`）在 push / PR 时对前端（lint+format+test+
   反过来，**新增了浏览器/Node 之外的全局或第三方产物目录时，要同步更新那份 `ignores`**。
   `catch (_e)` 这种「故意吞异常」的写法已被 `caughtErrorsIgnorePattern: '^_'` 豁免。
 
+### 目标系统（goals，2026-11-16 落地）
+
+目标不是平行系统，而是挂在「计划 → 任务」之上的**派生汇总层**：`goals` 只存结构与权重，
+完成度永远现算、不落库（改权重 / 打卡 / 删任务都即时反映，不会两边对不上）。
+
+- 表：`scripts/mp_goals.sql`（`child_user_id` / `start_date` / `due_date` 都是 **text**，对齐 `plans`）。
+- 任务关联：`task_items.data.goal_id`，**零表结构改动**；但 `utils/taskEventStore.js` 的
+  `serialize()` 是**字段白名单**，漏了 `goal_id` 每次保存都会被静默刷掉（已加，勿删）。
+- 进度规则：有子目标 → 按权重加权（忽略自身任务）；无子目标 → `已完成数 ÷ 分母`，
+  分母 `= target_count>0 ? target_count : 现存任务数`。`target_count` 是防「习惯型目标分母天天涨」
+  和「删任务刷进度」的关键，别退回纯任务数。
+- 层级上限 **3 层**（`MAX_DEPTH`）；移动目标必须过 `canReparent`（防环 + 限深），UI 只列合法候选。
+- 达成只发徽章（`child_users.meta.badges`，按 goal id 幂等），**不发星星**——目标奖励会与
+  按任务发星叠加，造成积分通胀并诱导孩子挑容易的任务。
+- `copyPlan` 复制计划时**必须清空 `goal_id`**，否则任务实例翻倍、进度凭空掉一半。
+- 文件：`utils/goalDate.js`（日期小工具）、`utils/goalRelate.js`（深度 / 移动 / 徽章 / 名字映射）、
+  `utils/goalTree.js`（建树 + 进度上卷，统一出口）、`utils/goalApi.js`（数据访问）、
+  `pages/goals`、`pages/goal-detail`（+ `gdChildren` / `gdTasks` / `gdLifecycle`）。
+- 单测：`tests/goalTree.test.js`（纯逻辑）、`tests/goalApi.test.js`（假 cloud 跑真实查询）、
+  `tests/goalUi.test.js`（标签 / 删除文案 / 生命周期 / WXML 接线）。
+
 ## 7. 已知偏差（不要当作范本，也不要擅自扩大）
 - `backend/daily_plan.py` + 前端 `DailyPlan.*`：**正在开发中（WIP），暂不动**。它目前违反了「后端零改动」原则（自建 4 张私有表 + 私有路由）。这是一个待收敛的反面案例——新增工具**不要**模仿此模式；后续应将其迁回通用接口或明确写入例外。
 - `frontend/src/tools/EqualSubstitution.jsx`（≈628 行）：已超过 500 行软上限，是「该拆分」的典型。改动它时优先考虑把渲染/状态拆出去，而不是继续堆长。

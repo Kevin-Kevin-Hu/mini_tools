@@ -36,7 +36,11 @@ function makePage(tasks) {
     refresh() {
       this._refreshes += 1;
     },
-    scheduleSave() {
+    // 新模型：每次操作即时落库，persist 单条 / persistOrder 定序，都算一次保存
+    persist() {
+      this._saves += 1;
+    },
+    persistOrder() {
       this._saves += 1;
     },
   };
@@ -86,6 +90,9 @@ const DELETE_SITES = [
   ["pages/wishlist/wishlist.js", "async onRemoveWant("],
   ["pages/dp-select/dp-select.js", "async deleteUser("],
   ["pages/dp-select/dp-select.js", "async deletePlan("],
+  ["pages/goals/goals.js", "async deleteGoal("],
+  ["pages/goal-detail/goal-detail.js", "async deleteGoal("],
+  ["pages/goal-detail/gdChildren.js", "async function removeChild("],
   ["pages/mine/mine.js", "async leaveFamily("],
 ];
 
@@ -111,6 +118,26 @@ test("WXML：任务标题旁有编辑 / 删除小按钮，且都带 data-i 与 c
   const wxss = src("pages/dp-editor/dp-editor.wxss");
   assert.ok(wxss.includes(".v-mini {"), "小按钮要有低调样式");
   assert.ok(wxss.includes(".v-mini-hover"));
+});
+
+// 键盘遮挡回归（2026-11-21 两次真机反馈后的定稿）：
+// fixed 底部浮层只能用微信原生 adjust-position=true 让位；scroll-into-view /
+// 自定义高度收缩都试过，前者会把 fixed 浮层连页面一起滚出视口（表现为浮层消失），
+// 后者又挡住下半截。这里守住「不再走回头路」。
+test("编辑浮层键盘避让：用原生 adjust-position，不用 scroll-into-view / 键盘高度收缩", () => {
+  const wxml = src("pages/dp-editor/dp-editor.wxml");
+  assert.equal(
+    (wxml.match(/adjust-position="{{true}}"/g) || []).length,
+    2,
+    "任务名 + 详情两个输入框都要交给微信原生避让键盘"
+  );
+  assert.ok(!wxml.includes('adjust-position="{{false}}"'), "不能关掉原生避让");
+  assert.ok(!wxml.includes("scroll-into-view"), "禁止用 scroll-into-view：会把浮层滚出视口");
+  assert.ok(!wxml.includes("bindkeyboardheightchange"), "禁止自定义键盘高度收缩");
+  assert.ok(!wxml.includes("sheetBodyStyle"), "表单区高度不随键盘变");
+  const sheet = src("pages/dp-editor/dpSheet.js");
+  assert.ok(!sheet.includes("function keyboard("), "自定义键盘逻辑已移除");
+  assert.ok(!sheet.includes("function focusField("), "自动滚动逻辑已移除");
 });
 
 test("已完成任务可改时刻：浮层按钮文案区分「改」与「补录」，并有先后校验", () => {

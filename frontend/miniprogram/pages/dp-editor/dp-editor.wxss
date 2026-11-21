@@ -627,6 +627,23 @@
   font-size: 26rpx;
   margin-top: 4rpx;
 }
+/* 任务卡上的目标标签：低调一点，但可点进目标详情 */
+.t-goal {
+  display: inline-block;
+  margin-top: 8rpx;
+  padding: 2rpx 14rpx;
+  border-radius: 999rpx;
+  background: #eef3fe;
+  color: #4a72c4;
+  font-size: 21rpx;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.t-goal-hover {
+  opacity: 0.6;
+}
 /* 查看态左侧「可爱头像」：大号圆角方块 + 各 avatar 专属粉彩底（inline style 指定） */
 .task-icon {
   position: relative;
@@ -897,6 +914,20 @@
   background: #2f6fed;
   color: #fff;
   font-weight: 700;
+}
+/* 浮层里的「所属目标」：一行文字 + ▾，点开是 actionSheet */
+.goal-pick {
+  display: inline-flex;
+  align-items: center;
+  padding: 10rpx 24rpx;
+  border-radius: 999rpx;
+  background: #f3f6fc;
+  color: #44506a;
+  font-size: 25rpx;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 /* 各科时长统计卡片 */
 .stats {
@@ -1315,4 +1346,18 @@
 }
 .sheet .lbl {
   margin-top: 8rpx;
+}
+/* 切天提示：fixed 浮层，不占布局、不卸载页面内容 */
+.day-switching {
+  position: fixed;
+  top: 16rpx;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 99;
+  padding: 10rpx 28rpx;
+  border-radius: 999rpx;
+  background: rgba(24, 32, 48, 0.72);
+  color: #fff;
+  font-size: 22rpx;
+  box-shadow: 0 4rpx 16rpx rgba(0, 0, 0, 0.12);
 }

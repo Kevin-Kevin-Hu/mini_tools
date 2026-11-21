@@ -1,0 +1,345 @@
+@import "../goals/goals.wxss";
+
+/* 详情页复用列表页的基础类（.act/.bar/.pace/.del/.inp/.hint…），只补自己的 */
+
+.card {
+  margin-bottom: 20rpx;
+}
+
+/* ---------- 头部 ---------- */
+.head .h-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 16rpx;
+}
+.h-icon {
+  font-size: 48rpx;
+  line-height: 1.1;
+}
+.h-main {
+  flex: 1;
+  min-width: 0;
+}
+.h-title {
+  font-size: 36rpx;
+  font-weight: 700;
+  line-height: 1.35;
+  word-break: break-all;
+}
+.pen {
+  font-size: 24rpx;
+  color: #b9c0cc;
+}
+.h-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8rpx;
+  margin-top: 8rpx;
+}
+.h-pct {
+  font-size: 30rpx;
+  font-weight: 800;
+  color: var(--brand);
+  font-variant-numeric: tabular-nums;
+}
+.h-due {
+  font-size: 22rpx;
+  color: var(--muted);
+}
+.h-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12rpx;
+  margin-top: 20rpx;
+}
+.tool {
+  font-size: 24rpx;
+  color: #48536b;
+  background: #f7f9ff;
+  border: 1rpx solid var(--line);
+  border-radius: 999rpx;
+  padding: 10rpx 22rpx;
+}
+.h-share {
+  margin-top: 14rpx;
+  font-size: 22rpx;
+  color: var(--muted);
+}
+
+/* ---------- 生命周期（完成 / 归档 / 恢复） ---------- */
+.life {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  margin-top: 20rpx;
+  padding-top: 20rpx;
+  border-top: 1rpx dashed var(--line);
+}
+.life-txt {
+  font-size: 25rpx;
+  font-weight: 600;
+  color: var(--green);
+}
+.life .act {
+  flex: 0 0 auto;
+}
+
+/* ---------- 下一步 ---------- */
+.next {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  margin: 0 24rpx 20rpx;
+  padding: 22rpx 26rpx;
+  background: #eef3fe;
+  border-radius: 24rpx;
+}
+.next-lbl {
+  flex: 0 0 auto;
+  font-size: 22rpx;
+  color: var(--brand);
+  background: #fff;
+  border-radius: 8rpx;
+  padding: 4rpx 12rpx;
+}
+.next-main {
+  flex: 1;
+  min-width: 0;
+}
+.next-t {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #1a2233;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.next-d {
+  font-size: 22rpx;
+  color: #6b7a99;
+  margin-top: 4rpx;
+}
+.next-go {
+  color: #9aa8c6;
+  font-size: 32rpx;
+}
+
+/* ---------- 认领 ---------- */
+.claim {
+  margin: 0 24rpx 20rpx;
+  padding: 18rpx 24rpx;
+  border-radius: 16rpx;
+  font-size: 24rpx;
+  color: #8a5a00;
+  background: var(--orange-bg);
+  border: 1rpx solid #f3d9b0;
+}
+.claim.on {
+  color: var(--green);
+  background: var(--green-bg);
+  border-color: #bfe6cd;
+}
+
+/* ---------- 区块标题 ---------- */
+.sec-h {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  margin-bottom: 12rpx;
+}
+.sec-t {
+  font-size: 30rpx;
+  font-weight: 700;
+}
+
+/* ---------- 子目标行 ---------- */
+.kid-row {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+  padding: 16rpx 0;
+  border-bottom: 1rpx dashed var(--line);
+}
+.kid-main {
+  flex: 1;
+  min-width: 0;
+}
+.kid-name {
+  font-size: 27rpx;
+  color: #2b3446;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- 权重 stepper（不用 <button>，避免被撑满整行） ---------- */
+.stp {
+  display: flex;
+  align-items: center;
+  border: 1rpx solid var(--line);
+  border-radius: 999rpx;
+  overflow: hidden;
+  flex: 0 0 auto;
+  background: #fff;
+}
+.stp-b {
+  width: 52rpx;
+  height: 52rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 30rpx;
+  color: var(--brand);
+}
+.stp-v {
+  min-width: 46rpx;
+  text-align: center;
+  font-size: 26rpx;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 表单 ---------- */
+.sub-form {
+  margin-top: 18rpx;
+  padding: 20rpx;
+  background: #f7f9ff;
+  border: 1rpx solid var(--line);
+  border-radius: 16rpx;
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+}
+.sub-form .btn {
+  width: 100%;
+}
+.inp.mini {
+  padding: 12rpx 18rpx;
+  font-size: 26rpx;
+  width: auto;
+  flex: 0 0 auto;
+}
+.f-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12rpx;
+}
+.f-lbl {
+  font-size: 24rpx;
+  color: var(--muted);
+  flex: 0 0 auto;
+}
+
+.chips {
+  display: flex;
+  gap: 10rpx;
+  flex: 0 0 auto;
+}
+.s-chip {
+  font-size: 24rpx;
+  padding: 8rpx 20rpx;
+  border-radius: 999rpx;
+  background: #fff;
+  border: 1rpx solid var(--line);
+  color: #48536b;
+}
+.s-chip.on {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #fff;
+}
+
+/* ---------- 任务草稿行 ---------- */
+.d-row {
+  border-top: 1rpx dashed var(--line);
+  padding-top: 16rpx;
+}
+.d-line {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+}
+.durs {
+  display: flex;
+  gap: 10rpx;
+  margin-top: 12rpx;
+  flex-wrap: wrap;
+}
+.dur {
+  font-size: 22rpx;
+  padding: 6rpx 16rpx;
+  border-radius: 999rpx;
+  background: #fff;
+  border: 1rpx solid var(--line);
+  color: var(--muted);
+}
+.dur.on {
+  background: #eef3fe;
+  border-color: #b9cdf6;
+  color: var(--brand);
+  font-weight: 600;
+}
+.d-acts {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+}
+.d-acts .btn {
+  width: auto;
+}
+
+/* ---------- 任务列表 ---------- */
+.day {
+  margin-top: 18rpx;
+}
+.day-h {
+  font-size: 22rpx;
+  color: var(--muted);
+  margin-bottom: 8rpx;
+}
+.t-row {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+  padding: 14rpx 0;
+  border-bottom: 1rpx solid #f2f4f8;
+}
+.t-dot {
+  width: 20rpx;
+  height: 20rpx;
+  border-radius: 50%;
+  border: 2rpx solid #c9d2e0;
+  flex: 0 0 auto;
+  box-sizing: border-box;
+}
+.t-dot.on {
+  background: var(--green);
+  border-color: var(--green);
+}
+.t-t {
+  flex: 1;
+  min-width: 0;
+  font-size: 27rpx;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.t-t.done {
+  color: #9aa3b2;
+  text-decoration: line-through;
+}
+.t-d {
+  font-size: 22rpx;
+  color: var(--muted);
+  flex: 0 0 auto;
+}
+
+/* ---------- 底部 ---------- */
+.foot {
+  padding: 20rpx 24rpx 60rpx;
+  display: flex;
+  justify-content: center;
+}

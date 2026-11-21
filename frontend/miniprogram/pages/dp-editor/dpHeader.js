@@ -72,31 +72,75 @@ function dateTextOf(date) {
   return wd ? `${md} ${wd}` : md;
 }
 
-// 拉「本周日期条 + 孩子信息」所需的全部数据：该孩子所有计划（判有无计划/完成度，
-// tasks 由 api.dp.plans() 从 task_items 表组装，直接现算无需额外接口）+ 家庭内孩子列表。
+// 某月的格子边界：周一开头、补足整周。monthCells 与「可见日期」共用同一套算法。
+function monthBounds(year, month) {
+  const ym = `${year}-${String(month).padStart(2, "0")}`;
+  const off = (new Date(Date.UTC(year, month - 1, 1)).getUTCDay() + 6) % 7;
+  const days = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const total = Math.ceil((off + days) / 7) * 7;
+  const start = logic.addDays(`${ym}-01`, -off);
+  return { ym, start, total, end: logic.addDays(start, total - 1) };
+}
+
+// 页面真正可能看到的日期：日期条前后各 14 天 + 月历当前月的整周格子。
+// 只查这些天，不再把这个孩子历史上所有计划都拉回来（画几十个圆点用不着）。
+function visibleDates(page) {
+  const plan = page.data.plan || {};
+  const base = plan.plan_date || logic.todayStr();
+  const ym = page._calYm || base.slice(0, 7);
+  const b = monthBounds(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)));
+  const set = {};
+  for (let i = -STRIP_SPAN; i <= STRIP_SPAN; i++) set[logic.addDays(base, i)] = true;
+  for (let i = 0; i < b.total; i++) set[logic.addDays(b.start, i)] = true;
+  return Object.keys(set);
+}
+
+// 异步补「可见日期」的计划标记：页面主体先出来，标记到了再局部重绘。
+// pending 去重防翻月/切天连点发重复请求；失败的日期清掉标记，下次还能重试。
+async function ensureFlags(page) {
+  const uid = page.data.userId;
+  if (!uid) return;
+  const known = page._flagDates || (page._flagDates = {});
+  const missing = visibleDates(page).filter((d) => !known[d]);
+  if (!missing.length) return;
+  missing.forEach((d) => {
+    known[d] = "pending";
+  });
+  try {
+    const plans = await api.dp.planDayFlags(uid, missing);
+    const map = page._plansByDate || (page._plansByDate = {});
+    (plans || []).forEach((p) => {
+      if (p && p.plan_date) map[p.plan_date] = p;
+    });
+    missing.forEach((d) => {
+      known[d] = true;
+    });
+    renderWeek(page);
+    if (page.data.showCalendar) renderCalendar(page);
+  } catch (_e) {
+    missing.forEach((d) => {
+      if (known[d] === "pending") delete known[d];
+    });
+  }
+}
+
+// 孩子信息与日历标记彼此独立，并行发起；标记异步到达后自动局部重绘。
 async function loadHeader(page) {
   const uid = page.data.userId;
   if (!uid) return;
-  let plans = [];
-  let users = [];
-  try {
-    [plans, users] = await Promise.all([api.dp.plans(uid), api.dp.users()]);
-  } catch (_e) {
-    return; // 头部数据失败不阻塞任务编辑
+  const usersP = api.dp.users().catch(() => null);
+  const flagsP = ensureFlags(page);
+  const users = await usersP;
+  if (users) {
+    const me = (users || []).filter((u) => u.id === uid)[0] || null;
+    const meta = (me && me.meta) || page._meta || {};
+    page.setData({
+      users: users || [],
+      childName: (me && me.name) || page.data.userName || "",
+      childAvatar: meta.avatar || logic.childAvatarOf((me && me.name) || page.data.userName),
+    });
   }
-  const map = {};
-  (plans || []).forEach((p) => {
-    if (p && p.plan_date) map[p.plan_date] = p;
-  });
-  page._plansByDate = map;
-  const me = (users || []).filter((u) => u.id === uid)[0] || null;
-  const meta = (me && me.meta) || page._meta || {};
-  page.setData({
-    users: users || [],
-    childName: (me && me.name) || page.data.userName || "",
-    childAvatar: meta.avatar || logic.childAvatarOf((me && me.name) || page.data.userName),
-  });
-  renderWeek(page);
+  await flagsP;
 }
 
 // 日期条只需重算，不用重新拉数据（勾选完成、切天时调用）。
@@ -114,21 +158,17 @@ function renderWeek(page) {
 // ---------- 右侧「▾」下拉月历 ----------
 // 纯函数：某月 6 行 × 7 列（周一开头），含上/下月补位；标出今天、当前查看日、有计划的日子。
 function monthCells(year, month, curDate, today, plansByDate) {
-  const ym = `${year}-${String(month).padStart(2, "0")}`;
-  const off = (new Date(Date.UTC(year, month - 1, 1)).getUTCDay() + 6) % 7;
-  const days = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  const total = Math.ceil((off + days) / 7) * 7;
-  const start = logic.addDays(`${ym}-01`, -off);
+  const b = monthBounds(year, month);
   const cells = [];
-  for (let i = 0; i < total; i++) {
-    const date = logic.addDays(start, i);
+  for (let i = 0; i < b.total; i++) {
+    const date = logic.addDays(b.start, i);
     const p = (plansByDate || {})[date];
     const tasks = (p && p.tasks) || [];
     const allDone = tasks.length > 0 && logic.doneCount(tasks) === tasks.length;
     cells.push({
       date,
       day: String(Number(date.slice(8, 10))),
-      inMonth: date.slice(0, 7) === ym,
+      inMonth: date.slice(0, 7) === b.ym,
       isCur: date === curDate,
       isToday: date === today,
       hasPlan: !!p,
@@ -157,7 +197,10 @@ function calAction(page, a, date) {
     const plan = page.data.plan;
     page._calYm = ((plan && plan.plan_date) || logic.todayStr()).slice(0, 7);
     page.setData({ showCalendar: show, showCopy: false });
-    if (show) renderCalendar(page);
+    if (show) {
+      renderCalendar(page); // 先用已有缓存画，缺的日期由异步标记补齐
+      ensureFlags(page);
+    }
     return undefined;
   }
   if (a === "prev" || a === "next") {
@@ -173,7 +216,8 @@ function calAction(page, a, date) {
       y += 1;
     }
     page._calYm = `${y}-${String(m).padStart(2, "0")}`;
-    renderCalendar(page);
+    renderCalendar(page); // 先画骨架，翻到的新月标记异步补
+    ensureFlags(page);
     return undefined;
   }
   if (a === "pick") {
@@ -183,26 +227,24 @@ function calAction(page, a, date) {
   return undefined;
 }
 
-// 点了日期条上的某天：有该天计划就跳过去，没有就问一句再建。
-// 用 redirectTo 而不是 navigateTo：换天属于「换一份计划」，不该在返回栈里堆一串。
+// 点了日期条上的某天：有该天计划就就地切过去，没有就问一句再建。
+// 就地换计划（page.switchPlan）只重拉计划+任务，不重建页面 —— 头像/星星/常用任务
+// 都与日期无关，不必重拉；每条编辑在操作时已即时落库，切走无需兜底保存。
 async function switchDay(page, date) {
   const plan = page.data.plan;
   if (!date || !plan || date === plan.plan_date) return;
   const uid = page.data.userId;
   if (!uid) return;
   const target = (page._plansByDate || {})[date];
-  const name = page.data.userName || page.data.childName || "";
   if (target) {
-    await page.flushAll(); // 切走前把未保存的编辑落库
-    gotoPlan(target.id, name);
+    await page.switchPlan(target.id, date);
     return;
   }
   const ok = await askConfirm(`${date} 还没有计划，新建一份？`);
   if (!ok) return;
-  await page.flushAll();
   try {
     const p = await api.dp.createPlan(uid, date, "07:00");
-    gotoPlan(p.id, name);
+    await page.switchPlan(p.id, date);
   } catch (e) {
     wx.showToast({ title: (e && e.message) || "新建失败", icon: "none" });
   }
@@ -228,13 +270,11 @@ async function switchUser(page, index) {
   const target = (plans || []).filter((p) => p.plan_date === date)[0];
   const name = u.name || "";
   if (target) {
-    await page.flushAll();
     gotoPlan(target.id, name);
     return;
   }
   const ok = await askConfirm(`「${name}」在 ${date} 还没有计划，新建一份？`);
   if (!ok) return;
-  await page.flushAll();
   try {
     const p = await api.dp.createPlan(u.id, date, "07:00");
     gotoPlan(p.id, name);
@@ -243,6 +283,8 @@ async function switchUser(page, index) {
   }
 }
 
+// 换孩子要连 uid / 头像 / 星星 / 目标一起换，走整页重建。
+// 每条编辑在操作时已即时落库，这里无需兜底保存。
 function gotoPlan(planId, name) {
   wx.redirectTo({
     url: `/pages/dp-editor/dp-editor?planId=${planId}&user=${encodeURIComponent(name || "")}`,
@@ -254,9 +296,8 @@ function toggleAvaPick(page) {
   page.setData({ showAvaPick: !page.data.showAvaPick });
 }
 
-// 点头像：进「每日计划」管理页（切孩子/复制/礼物都在那；先落库再跳）
-function avaTap(page) {
-  page.flushAll();
+// 点头像：进「每日计划」管理页（切孩子/复制/礼物都在那）。编辑已即时落库，直接跳。
+function avaTap() {
   wx.navigateTo({ url: "/pages/dp-select/dp-select" });
 }
 
@@ -297,4 +338,6 @@ module.exports = {
   calAction,
   toggleAvaPick,
   setChildAvatar,
+  renderCalendar,
+  ensureFlags,
 };

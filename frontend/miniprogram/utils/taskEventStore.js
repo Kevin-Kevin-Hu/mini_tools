@@ -42,11 +42,17 @@ function serialize(t) {
     rest_after_min: Number(t.rest_after_min) || 0,
     is_preset: t.is_preset || 0,
     tid: t.tid || "",
+    // ord 随每条任务一起传：数据库 save_task_items 改成纯 upsert 后不再靠
+    // 数组顺序定序，单条保存也能写回正确位置（ordinality 只作旧客户端兜底）。
+    ord: Number(t.ord) || 0,
     status,
     started_at: t.started_at || null,
     finished_at: t.finished_at || null,
     last_finished_at: t.last_finished_at || null,
     timing_source: t.timing_source || "",
+    // 目标关联：目标系统的进度靠它汇总。**必须在这个白名单里**——
+    // serialize 是白名单序列化，漏了它每次保存都会把 goal_id 刷掉。
+    goal_id: t.goal_id || null,
     events: Array.isArray(t.events) ? t.events : [],
     done: status === timing.STATUS.DONE ? 1 : 0,
   };

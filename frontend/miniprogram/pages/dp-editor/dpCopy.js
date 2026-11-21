@@ -49,8 +49,7 @@ async function confirmCopy(page) {
     );
     if (!ok) return;
   }
-  // copyPlan 从数据库读源计划，必须先落库当前编辑，否则复制的是旧任务
-  await page.flushAll();
+  // 每条编辑在操作时已即时落库，数据库就是最新状态，copyPlan 直接读即可。
   try {
     await api.dp.copyPlan(page.data.planId, date);
     page.setData({ showCopy: false });

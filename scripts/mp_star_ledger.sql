@@ -252,7 +252,10 @@ BEGIN
 END;
 $$;
 
--- ---------- 6. 整批保存任务（增删/拖动/普通编辑）：一个事务内 upsert ----------
+-- ---------- 6. 任务写入：逐条 upsert + 显式删除 ----------
+-- ⚠️ 2026-11-18 事故修复：原实现带 DELETE ... tid NOT IN（全量同步语义），
+-- 前端传空数组就把整份计划的任务删光。现改为纯 upsert：传什么写什么，
+-- 绝不以「没传」为由删行；删除只能走下面的 delete_task_item(plan_id, tid)。
 CREATE OR REPLACE FUNCTION public.save_task_items(p_plan_id uuid, p_items jsonb)
 RETURNS integer
 LANGUAGE plpgsql VOLATILE
@@ -260,14 +263,11 @@ AS $$
 DECLARE v_rows jsonb; v_cnt integer;
 BEGIN
   v_rows := COALESCE(p_items, '[]'::jsonb);
-  DELETE FROM public.task_items
-   WHERE plan_id = p_plan_id
-     AND tid NOT IN (SELECT COALESCE(e.value->>'tid', '') FROM jsonb_array_elements(v_rows) e);
   INSERT INTO public.task_items
     (plan_id, tid, owner_id, ord, status, started_at, finished_at, reward, title, subject, data)
   SELECT p_plan_id,
          COALESCE(NULLIF(e.value->>'tid', ''), md5(p_plan_id::text || ':' || e.ordinality::text)),
-         auth.uid(), (e.ordinality - 1)::integer,
+         auth.uid(), COALESCE((e.value->>'ord')::integer, (e.ordinality - 1)::integer),
          COALESCE(e.value->>'status', 'pending'),
          NULLIF(e.value->>'started_at', '')::bigint,
          NULLIF(e.value->>'finished_at', '')::bigint,
@@ -284,15 +284,30 @@ BEGIN
 END;
 $$;
 
+-- 唯一允许删除任务的入口：显式指定一条 tid（SECURITY INVOKER，RLS 照常生效）
+CREATE OR REPLACE FUNCTION public.delete_task_item(p_plan_id uuid, p_tid text)
+RETURNS boolean
+LANGUAGE plpgsql VOLATILE
+AS $$
+DECLARE v_cnt integer;
+BEGIN
+  DELETE FROM public.task_items WHERE plan_id = p_plan_id AND tid = p_tid;
+  GET DIAGNOSTICS v_cnt = ROW_COUNT;
+  RETURN v_cnt > 0;
+END;
+$$;
+
 -- ---------- 7. 函数执行权限 ----------
 REVOKE EXECUTE ON FUNCTION public.apply_star_event(text,text,uuid,text,jsonb,integer,text,jsonb) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION public.redeem_gift(text,text,integer,jsonb,jsonb) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION public.patch_child_meta(text,jsonb) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION public.save_task_items(uuid,jsonb) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION public.delete_task_item(uuid,text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.apply_star_event(text,text,uuid,text,jsonb,integer,text,jsonb) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.redeem_gift(text,text,integer,jsonb,jsonb) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.patch_child_meta(text,jsonb) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.save_task_items(uuid,jsonb) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.delete_task_item(uuid,text) TO anon, authenticated;
 
 -- ---------- 8. 一次性校正（mode=migrate，单条 CTE 保证同事务） ----------
 -- 理论应得 = 已完成任务 reward 合计 = 10；旧余额 12（撤销未回滚的 2 颗）。

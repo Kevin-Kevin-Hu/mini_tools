@@ -9,8 +9,11 @@ const ledger = require("../../utils/starLedger");
 const CAT_CLASS = { 学习: "cat-study", 兴趣: "cat-hobby", 生活: "cat-life" };
 const TICK_MS = 30000; // 进行中每 30 秒刷新一次已用时长，不做秒级重绘
 
-// 生成任务列表视图：不再算自动排程，只把计时状态翻成 WXML 能直接绑定的字段
-function decorate(tasks, now) {
+// 生成任务列表视图：不再算自动排程，只把计时状态翻成 WXML 能直接绑定的字段。
+// goalTitles 是 goal_id → 目标名 的映射：任务卡上显示「🎯 应用题突破」，
+// 让孩子知道这条任务在推进哪个目标（这是目标系统唯一被日常感知到的出口）。
+function decorate(tasks, now, goalTitles) {
+  const titles = goalTitles || {};
   const view = tasks.map((t, i) => {
     const card = timing.cardOf(t, now);
     return {
@@ -24,6 +27,8 @@ function decorate(tasks, now) {
       isFirst: i === 0,
       isLastOne: i === tasks.length - 1,
       reward: Math.max(0, Number(t.reward) || 0),
+      goalId: t.goal_id || "",
+      goalLabel: (t.goal_id && titles[t.goal_id]) || "",
     };
   });
   return view;
@@ -53,7 +58,7 @@ function statsOf(tasks, now) {
 function refresh(page) {
   const now = store.stamp();
   const tasks = page.data.tasks || [];
-  const view = decorate(tasks, now);
+  const view = decorate(tasks, now, page._goalTitles);
   const stats = statsOf(tasks, now);
   // 日期条 ✓ 要读当天的任务：把当前快照同步进缓存，否则勾完不即时更新
   const plan = page.data.plan || {};
@@ -66,8 +71,8 @@ function refresh(page) {
 }
 
 // 一次状态转换：本地乐观更新 → 单次 RPC 原子事务（任务行 + 积分流水 + 余额）。
-// ⚠️ 不再调 scheduleSave()：状态已由 apply_star_event 在同一事务写进 task_items，
-// 再防抖整批覆盖反而可能把新状态盖回去。
+// 状态已由 apply_star_event 在同一事务写进 task_items，这里不要再整批写回，
+// 否则可能用旧快照把新状态盖回去。
 function apply(page, index, action, patch) {
   if (!(index >= 0 && index < page.data.tasks.length)) return false;
   const t = page.data.tasks[index];

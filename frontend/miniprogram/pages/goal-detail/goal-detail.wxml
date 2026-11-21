@@ -1,0 +1,208 @@
+<view wx:if="{{loading}}" class="hint pad">加载中…</view>
+<view wx:elif="{{error}}" class="hint pad">{{error}}</view>
+<block wx:else>
+  <!-- 头部：名称 / 进度 / 日期 / 计划次数 -->
+  <view class="card head">
+    <view class="h-row">
+      <view class="h-icon">{{goal.icon}}</view>
+      <view class="h-main">
+        <view class="h-title" bind:tap="editTitle">{{goal.title}}<text class="pen"> ✎</text></view>
+        <view class="h-meta">
+          <text class="h-pct">{{goal.pctText}}</text>
+          <text wx:if="{{goal.pace.label}}" class="pace {{goal.pace.state}}">{{goal.pace.label}}</text>
+          <text wx:if="{{goal.dueText}}" class="h-due">{{goal.dueText}}</text>
+        </view>
+      </view>
+    </view>
+
+    <view class="bar"><view class="bar-in" style="width:{{goal.pct}}%"></view></view>
+    <view wx:if="{{goal.staleLabel}}" class="stale">⏸ {{goal.staleLabel}}</view>
+
+    <view class="h-tools">
+      <picker mode="date" value="{{goal.due_date}}" bindchange="onDue">
+        <view class="tool">📅 {{goal.due_date || '设置截止日'}}</view>
+      </picker>
+      <view class="tool" bind:tap="editTarget">计划 {{goal.target_count || 0}} 次</view>
+      <!-- 移动目标：候选里只出现合法父目标（不会成环、不超 3 层） -->
+      <picker mode="selector" range="{{parentOptions}}" range-key="text" bindchange="onMoveParent">
+        <view class="tool">↳ {{hasParent ? parentName : '一级目标'}}</view>
+      </picker>
+    </view>
+    <!-- shareText 是「在父目标里占多少」，所以判断的是有没有父目标，不是有没有子目标 -->
+    <view wx:if="{{hasParent && goal.shareText}}" class="h-share">
+      {{goal.weightText}} · {{goal.shareText}}（在父目标里）
+    </view>
+
+    <!-- 生命周期：达成只给仪式感（徽章），不额外发星星，避免积分通胀 -->
+    <view wx:if="{{isDone}}" class="life done">
+      <view class="life-txt">🏅 这个目标已经达成</view>
+      <view class="grow"></view>
+      <view class="act" hover-class="act-hover" bind:tap="reopen">重新开启</view>
+    </view>
+    <view wx:elif="{{isArchived}}" class="life done">
+      <view class="life-txt">已归档，进度和任务都还留着</view>
+      <view class="grow"></view>
+      <view class="act" hover-class="act-hover" bind:tap="reopen">恢复</view>
+    </view>
+    <view wx:else class="life">
+      <view class="act primary" hover-class="act-hover" bind:tap="markDone">标记完成</view>
+      <view class="act" hover-class="act-hover" bind:tap="archive">归档</view>
+    </view>
+  </view>
+
+  <!-- 下一步：避免面对一堆百分比不知道先做什么 -->
+  <view wx:if="{{nextTask && !isDone}}" class="next" data-plan="{{nextTask.plan_id}}" bind:tap="gotoTask">
+    <view class="next-lbl">下一步</view>
+    <view class="next-main">
+      <view class="next-t">{{nextTask.title}}</view>
+      <view class="next-d">{{nextTask.plan_date || '未排期'}} · {{nextTask.duration_min || 0}} 分钟<text wx:if="{{openCount > 1}}"> · 还剩 {{openCount}} 个</text></view>
+    </view>
+    <view class="next-go">›</view>
+  </view>
+
+  <!-- 认领：目标是不是「一起定的」，会影响孩子的执行意愿 -->
+  <view wx:if="{{!isDone && !isArchived}}" class="claim {{claimed ? 'on' : ''}}" hover-class="act-hover" bind:tap="toggleClaim">
+    <text wx:if="{{claimed}}">✓ 已经和孩子确认过这个目标</text>
+    <text wx:else>还没和孩子确认，点一下标记为「一起定的」</text>
+  </view>
+
+  <!-- 子目标 + 权重 -->
+  <view class="card">
+    <view class="sec-h">
+      <view class="sec-t">子目标</view>
+      <view class="grow"></view>
+      <view class="act" hover-class="act-hover" bind:tap="toggleAddChild" wx:if="{{canAddChild}}">{{showAddChild ? '收起' : '＋ 添加'}}</view>
+      <view wx:else class="hint">已是最深一层</view>
+    </view>
+    <view class="hint" wx:if="{{!children.length}}">
+      把大目标拆成几个小目标，再给它们设权重。父目标的完成度 = 子目标按权重加权，不用自己算。
+    </view>
+
+    <view wx:for="{{children}}" wx:key="id" class="kid-row">
+      <view class="kid-main" data-id="{{item.id}}" bind:tap="openChild">
+        <view class="kid-name">{{item.icon}} {{item.title}}</view>
+        <view class="kid-meta">{{item.pctText}} · {{item.shareText}} · {{item.weightText}}</view>
+        <view class="kid-bar"><view class="kid-bar-in" style="width:{{item.pct}}%"></view></view>
+      </view>
+      <view class="stp">
+        <view class="stp-b" hover-class="act-hover" data-id="{{item.id}}" data-d="-1" catch:tap="bumpWeight">−</view>
+        <view class="stp-v">{{item.weight}}</view>
+        <view class="stp-b" hover-class="act-hover" data-id="{{item.id}}" data-d="1" catch:tap="bumpWeight">＋</view>
+      </view>
+      <view class="del" hover-class="act-hover" data-id="{{item.id}}" catch:tap="removeChild">✕</view>
+    </view>
+
+    <view wx:if="{{showAddChild}}" class="sub-form">
+      <input class="inp" placeholder="子目标名称" value="{{childForm.title}}" bindblur="onChildTitle" />
+      <view class="f-row">
+        <view class="f-lbl">权重</view>
+        <view class="stp">
+          <view class="stp-b" hover-class="act-hover" data-d="-1" catch:tap="bumpNew">−</view>
+          <view class="stp-v">{{childForm.weight}}</view>
+          <view class="stp-b" hover-class="act-hover" data-d="1" catch:tap="bumpNew">＋</view>
+        </view>
+        <view class="f-lbl">计划次数</view>
+        <input class="inp mini" type="number" placeholder="选填" value="{{childForm.count}}" bindinput="onChildCount" />
+      </view>
+      <button class="btn" bind:tap="addChild">添加子目标</button>
+    </view>
+  </view>
+
+  <!-- 任务 -->
+  <view class="card">
+    <view class="sec-h">
+      <view class="sec-t">任务 {{goal.doneCount}}/{{goal.taskCount}}</view>
+      <view class="grow"></view>
+      <view class="act" hover-class="act-hover" bind:tap="toggleAddTask">{{showAddTask ? '收起' : '＋ 加任务'}}</view>
+    </view>
+
+    <view wx:if="{{showAddTask}}" class="sub-form">
+      <view class="f-row">
+        <view class="f-lbl">加到</view>
+        <picker mode="date" value="{{taskDate}}" bindchange="onTaskDate">
+          <view class="inp mini">📅 {{taskDate}}</view>
+        </picker>
+        <view class="f-lbl">科目</view>
+        <view class="chips">
+          <view
+            wx:for="{{subjects}}"
+            wx:key="*this"
+            class="s-chip {{subj === item ? 'on' : ''}}"
+            data-s="{{item}}"
+            catch:tap="pickSubj"
+          >{{item}}</view>
+        </view>
+      </view>
+
+      <view wx:for="{{drafts}}" wx:key="k" class="d-row">
+        <view class="d-line">
+          <input
+            class="inp grow"
+            placeholder="任务名，如 应用题 10 道"
+            value="{{item.title}}"
+            data-i="{{index}}"
+            bindblur="onDraftTitle"
+          />
+          <view class="del" data-i="{{index}}" catch:tap="removeRow">✕</view>
+        </view>
+        <view class="durs">
+          <view
+            wx:for="{{durations}}"
+            wx:for-item="dur"
+            wx:for-index="di"
+            wx:key="*this"
+            class="dur {{item.duration_min === dur ? 'on' : ''}}"
+            data-i="{{index}}"
+            data-v="{{dur}}"
+            catch:tap="onDraftDur"
+          >{{dur}} 分</view>
+        </view>
+      </view>
+
+      <view class="d-acts">
+        <view class="act" hover-class="act-hover" bind:tap="addRow">＋ 再加一个</view>
+        <view class="grow"></view>
+        <button class="btn" bind:tap="submitTasks">加到这一天</button>
+      </view>
+    </view>
+
+    <view class="hint" wx:if="{{!groups.length}}">
+      还没有任务。点「＋ 加任务」把具体要做的事挂上来，做完打卡目标进度就往上走。
+    </view>
+
+    <view wx:for="{{groups}}" wx:key="date" class="day">
+      <view class="day-h">{{item.date || '未排期'}} · 完成 {{item.done}}/{{item.total}}</view>
+      <view
+        wx:for="{{item.tasks}}"
+        wx:for-item="t"
+        wx:key="tid"
+        class="t-row"
+        data-plan="{{t.plan_id}}"
+        bind:tap="gotoTask"
+      >
+        <view class="t-dot {{t.status === 'done' || t.done ? 'on' : ''}}"></view>
+        <view class="t-t {{t.status === 'done' || t.done ? 'done' : ''}}">{{t.title}}</view>
+        <view class="t-d">{{t.duration_min || 0}} 分</view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 手动进度：既没子目标也没任务时才有意义 -->
+  <view class="card" wx:if="{{!goal.hasChildren && goal.taskCount === 0}}">
+    <view class="sec-t">手动进度</view>
+    <view class="hint">这个目标还没拆任务，先自己估一个进度。</view>
+    <slider
+      min="0"
+      max="100"
+      step="5"
+      value="{{manual}}"
+      show-value
+      activeColor="#2f6fed"
+      bindchange="onManual"
+    />
+  </view>
+
+  <view class="foot">
+    <view class="act danger" hover-class="act-hover" bind:tap="deleteGoal">删除这个目标</view>
+  </view>
+</block>

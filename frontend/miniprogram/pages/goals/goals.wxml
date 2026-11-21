@@ -1,0 +1,139 @@
+<view wx:if="{{loading}}" class="hint pad">加载中…</view>
+<view wx:elif="{{error}}" class="hint pad">出错：{{error}}</view>
+<block wx:else>
+  <!-- 顶部：当前孩子 + 总体进度 -->
+  <view class="hero">
+    <view class="hero-row">
+      <picker class="pick" mode="selector" range="{{users}}" range-key="name" bindchange="onPickUser">
+        <view class="chip">👤 {{curUserName || '选择孩子'}} ▾</view>
+      </picker>
+      <view class="grow"></view>
+      <view class="act primary" hover-class="act-hover" bind:tap="toggleNew">{{showNew ? '收起' : '＋ 新目标'}}</view>
+    </view>
+    <view class="ov" wx:if="{{count}}">
+      <view class="ov-num">{{overall}}<text class="ov-unit">%</text></view>
+      <view class="ov-lbl">{{count}} 个目标 · 总体进度</view>
+    </view>
+  </view>
+
+  <!-- 新建一级目标 -->
+  <view wx:if="{{showNew}}" class="card form">
+    <view class="lbl">目标名称</view>
+    <input
+      class="inp"
+      placeholder="如：暑假把数学提上来"
+      value="{{newTitle}}"
+      bindblur="onTitle"
+    />
+    <view class="lbl">截止日期</view>
+    <picker mode="date" value="{{newDate}}" bindchange="onNewDate">
+      <view class="inp">📅 {{newDate}}</view>
+    </picker>
+    <view class="lbl">计划做多少次（选填）</view>
+    <input
+      class="inp"
+      type="number"
+      placeholder="如 30。填了就不会被每天新增的任务稀释"
+      value="{{newCount}}"
+      bindinput="onNewCount"
+    />
+    <button class="btn" bind:tap="saveNew">创建目标</button>
+  </view>
+
+  <!-- 还没有孩子用户 -->
+  <view wx:if="{{!hasUser}}" class="card">
+    <view class="hint">还没有孩子用户。先去「每日计划」建一个孩子，目标才会挂在 TA 名下。</view>
+    <button class="btn light" style="margin-top:20rpx" bind:tap="gotoDailyPlan">去建孩子</button>
+  </view>
+
+  <!-- 还一个目标都没有 -->
+  <view wx:elif="{{count === 0 && !showNew}}" class="card">
+    <view class="empty-ico">🎯</view>
+    <view class="empty-t">还没有目标</view>
+    <view class="hint">目标是「一段时间内想做成的一件事」。建一个，再把任务挂上去，完成度会自动往上走。</view>
+  </view>
+
+  <view wx:if="{{tooMany}}" class="tip">目标有点多。先盯住最重要的三个，其他的等做完再开。</view>
+
+  <view wx:if="{{count > 0 && activeRoots.length === 0}}" class="tip">
+    进行中的目标都完成了 🎉 要不要开一个新的？
+  </view>
+
+  <!-- 目标卡片 -->
+  <view
+    wx:for="{{activeRoots}}"
+    wx:key="id"
+    class="gcard"
+    data-id="{{item.id}}"
+    bind:tap="gotoDetail"
+  >
+    <view class="g-head">
+      <view class="g-icon">{{item.icon}}</view>
+      <view class="g-main">
+        <view class="g-title">{{item.title}}</view>
+        <view class="g-sub">
+          <text class="g-pct">{{item.pctText}}</text>
+          <text wx:if="{{item.dueText}}" class="dot">·</text>
+          <text wx:if="{{item.dueText}}" class="g-due">{{item.dueText}}</text>
+          <text wx:if="{{item.pace.label}}" class="pace {{item.pace.state}}">{{item.pace.label}}</text>
+        </view>
+      </view>
+      <view class="g-tools" catch:tap="noop">
+        <view
+          wx:if="{{item.hasChildren}}"
+          class="fold"
+          hover-class="act-hover"
+          data-id="{{item.id}}"
+          catch:tap="toggleFold"
+        >{{item.open ? '收起' : '展开'}}</view>
+        <view class="del" hover-class="act-hover" data-id="{{item.id}}" catch:tap="deleteGoal">✕</view>
+      </view>
+    </view>
+
+    <view class="bar"><view class="bar-in" style="width:{{item.pct}}%"></view></view>
+    <view wx:if="{{item.staleLabel}}" class="stale">⏸ {{item.staleLabel}}</view>
+
+    <!-- 子目标（一层） -->
+    <view wx:if="{{item.hasChildren && item.open}}" class="kids">
+      <view
+        wx:for="{{item.children}}"
+        wx:for-item="c"
+        wx:key="id"
+        class="kid"
+        data-id="{{c.id}}"
+        catch:tap="gotoDetail"
+      >
+        <view class="kid-top">
+          <text class="kid-name">{{c.icon}} {{c.title}}</text>
+          <text class="kid-pct">{{c.pctText}}</text>
+        </view>
+        <view class="kid-bar"><view class="kid-bar-in" style="width:{{c.pct}}%"></view></view>
+        <view class="kid-meta">{{c.shareText}} · {{c.weightText}}</view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 已完成 / 已归档：默认收起，不跟进行中的目标抢注意力 -->
+  <view wx:if="{{doneCount > 0}}" class="done-sec">
+    <view class="done-h" hover-class="act-hover" bind:tap="toggleDone">
+      <text>🏅 已完成 {{doneCount}} 个</text>
+      <view class="grow"></view>
+      <text class="done-tg">{{showDone ? '收起' : '展开'}}</text>
+    </view>
+    <block wx:if="{{showDone}}">
+      <view
+        wx:for="{{doneRoots}}"
+        wx:key="id"
+        class="done-row"
+        data-id="{{item.id}}"
+        bind:tap="gotoDetail"
+      >
+        <text class="done-ico">{{item.icon}}</text>
+        <text class="done-name">{{item.title}}</text>
+        <view class="grow"></view>
+        <text class="done-tag {{item.status === 'archived' ? 'off' : ''}}">{{item.status === 'archived' ? '已归档' : '已完成'}}</text>
+        <view class="del" data-id="{{item.id}}" catch:tap="deleteGoal">✕</view>
+      </view>
+    </block>
+  </view>
+</block>
