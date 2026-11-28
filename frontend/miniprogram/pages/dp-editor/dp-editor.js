@@ -335,6 +335,9 @@ Page({
   manualFinish() {
     sheet.manualFinish(this);
   },
+  sheetPostpone(e) {
+    return sheet.postpone(this, e);
+  },
 
   // ---------- 添加任务 ----------
   addCustom() {

@@ -320,6 +320,7 @@
           <view class="act" hover-class="act-hover" data-i="{{sheetIndex}}" catch:tap="sheetInsert">插入</view>
           <view class="act" hover-class="act-hover" data-i="{{sheetIndex}}" data-dir="-1" catch:tap="sheetMove">上移</view>
           <view class="act" hover-class="act-hover" data-i="{{sheetIndex}}" data-dir="1" catch:tap="sheetMove">下移</view>
+          <view wx:if="{{sheetTiming.canPostpone}}" class="act" hover-class="act-hover" data-i="{{sheetIndex}}" catch:tap="sheetPostpone">延后1天</view>
           <view class="act danger" hover-class="act-hover" data-i="{{sheetIndex}}" catch:tap="sheetRemove">删除</view>
         </view>
       </scroll-view>

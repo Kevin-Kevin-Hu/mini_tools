@@ -5,6 +5,7 @@ const { checkNickname } = require("./nickname");
 const timing = require("./taskTiming");
 const store = require("./taskEventStore");
 const buildGoalApi = require("./goalApi");
+const { buildPostponeApi } = require("./taskPostpone");
 
 function fail(error) {
   if (!error) return null;
@@ -442,6 +443,8 @@ const dp = {
 // 目标树的数据访问单独成文件（goalApi.js）：api.js 已接近 500 行上限。
 // 挂回同一个 dp 命名空间，页面仍然只用 api.dp.xxx 一个入口。
 Object.assign(dp, buildGoalApi({ cloud, fail, rowToTask, dp }));
+// 任务延后1天：只改 task_items.plan_id，同 goalApi 挂回 dp 命名空间。
+Object.assign(dp, buildPostponeApi({ cloud, fail, dp }));
 
 // ---------- experiments（等量代换记录） ----------
 async function addExperiment(toolId, params, result, correct) {

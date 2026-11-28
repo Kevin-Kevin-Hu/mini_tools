@@ -3,12 +3,14 @@
 // 所以输入只写 this._sheet 草稿（不 setData），保存/切走时再整体提交。
 // 新建任务同样只编辑草稿（_sheetIsNew）：不碰 tasks、不落库，点「取消」或
 // 直接返回都不产生任务；只有点「保存」且标题非空才真正追加进列表。
+const api = require("../../utils/api");
 const logic = require("../../utils/dailyPlanLogic");
 const timing = require("../../utils/taskTiming");
 const store = require("../../utils/taskEventStore");
 const taskOps = require("./dpTasks");
 const tm = require("./dpTiming");
 const ledger = require("../../utils/starLedger");
+const postponeLib = require("../../utils/taskPostpone");
 
 // 浮层里要展示的计时信息（WXML 不做比较表达式，统一预算字段）
 function timingInfo(t, now) {
@@ -30,6 +32,7 @@ function timingInfo(t, now) {
     manualFinishLabel: t.finished_at ? "改完成时间" : "补录完成",
     // 忘点「开始」也能直接完成：记为「未计时完成」，之后可补录开始时间
     canFinishDirect: s === timing.STATUS.PENDING,
+    canPostpone: postponeLib.canPostpone(t), // 只有未开始的任务能延后
     isDone: s === timing.STATUS.DONE,
   };
 }
@@ -281,6 +284,45 @@ function manualFinish(page) {
   tm.manual(page, page.data.sheetIndex, "finished_at");
 }
 
+// 延后1天：把当前这条未开始的任务挪到明天的计划。
+// 云端只改这一行的 plan_id（+ 目标计划末尾 ord），不动计时/事件/积分账本。
+// 成功后用 tid 把本地这条移除——绝不能再 persist，否则会把已挪走的任务写回今天。
+async function postpone(page, e) {
+  if (page._sheetIsNew) return;
+  const i = Number(e.currentTarget.dataset.i);
+  if (!(i >= 0 && i < page.data.tasks.length)) return;
+  const t = page.data.tasks[i];
+  if (!postponeLib.canPostpone(t)) {
+    wx.showToast({ title: "只有未开始的任务才能延后", icon: "none" });
+    return;
+  }
+  const today = page.data.plan && page.data.plan.plan_date;
+  const tomorrow = postponeLib.nextDate(today);
+  if (!tomorrow) {
+    wx.showToast({ title: "计划日期无效", icon: "none" });
+    return;
+  }
+  const ok = await new Promise((r) =>
+    wx.showModal({
+      title: "延后1天",
+      content: `把「${t.title || "未命名任务"}」挪到 ${tomorrow}？`,
+      success: (x) => r(!!x.confirm),
+    })
+  );
+  if (!ok) return;
+  await page.enqueueWrite(async () => {
+    // 队列执行时重读：前面的写若动过列表，以当前同一 tid 为准
+    const cur = page.data.tasks[i];
+    if (!cur || cur.tid !== t.tid) return;
+    await api.dp.postponeTask(page.data.userId, page.data.planId, cur.tid, tomorrow);
+    closePanel(page);
+    page.setData({ tasks: page.data.tasks.filter((x) => x.tid !== cur.tid) });
+    page.refresh();
+    page.setData({ saveState: "saved" });
+    wx.showToast({ title: `已延后到 ${tomorrow}`, icon: "success" });
+  }, true);
+}
+
 module.exports = {
   openPanel,
   closePanel,
@@ -305,5 +347,6 @@ module.exports = {
   finishDirect,
   manualStart,
   manualFinish,
+  postpone,
   timingInfo,
 };

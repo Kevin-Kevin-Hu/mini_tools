@@ -804,12 +804,13 @@
   gap: 16rpx;
   flex-wrap: wrap;
 }
-/* 任务操作行：复制/删除并排一行
+/* 任务操作行：复制/插入/上移/下移/延后1天/删除，共 6 个按钮。
+   375px 下排不下就换行，绝不让 nowrap 把按钮挤出浮层。
    用 <view> 而非 <button>：微信 <button> 默认 margin-left/right:auto，
    在 flex 容器里会各占一行并撑满整行宽度。 */
 .task-acts {
   margin-top: 12rpx;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   gap: 12rpx;
 }
 .act {
