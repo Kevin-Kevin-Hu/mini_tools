@@ -39,7 +39,11 @@ Page({
         return wx.switchTab({ url: "/pages/mine/mine" });
       }
       const users = await api.dp.users();
-      if (!users || !users.length) return wx.navigateTo({ url: "/pages/dp-select/dp-select" });
+      // 没孩子时引导去「我的」→「孩子账户」建一个（那里已不再能建）
+      if (!users || !users.length) {
+        wx.showToast({ title: "先去「我的」建一个孩子", icon: "none" });
+        return wx.switchTab({ url: "/pages/mine/mine" });
+      }
       const lastId = wx.getStorageSync("dp_last_child");
       user = users.filter((u) => u.id === lastId)[0] || users[0];
       const today = logic.todayStr();
@@ -59,7 +63,6 @@ Page({
       wx.navigateTo({ url: "/pages/dp-select/dp-select" });
     }
   },
-  // 目标：列表页自己会处理「没有孩子」的情况
   goGoals() {
     wx.navigateTo({ url: "/pages/goals/goals" });
   },

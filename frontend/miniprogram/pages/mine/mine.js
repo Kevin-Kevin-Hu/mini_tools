@@ -1,4 +1,4 @@
-// 我的：微信登录状态 + 家庭（新建/加入/家庭码复制/成员/退出）+ 昵称
+// 我的：微信登录状态 + 家庭（新建/加入/家庭码复制/成员/退出）+ 昵称 + 孩子账户管理
 const api = require("../../utils/api");
 const auth = require("../../utils/auth");
 const { checkNickname } = require("../../utils/nickname");
@@ -7,6 +7,7 @@ Page({
   data: {
     me: null, // {user, family, members}
     busy: false,
+    children: [], // 孩子用户（新建/改名/删除统一在这里管理）
   },
 
   onShow() {
@@ -17,8 +18,19 @@ Page({
     try {
       const me = await auth.ensureLogin();
       this.setData({ me });
+      // 孩子列表按家庭共享（RLS），没加入家庭时查不到也不该查
+      if (me && me.family) await this.loadChildren();
     } catch (e) {
       wx.showToast({ title: e.message || "登录失败", icon: "none" });
+    }
+  },
+
+  async loadChildren() {
+    try {
+      const children = await api.dp.users();
+      this.setData({ children });
+    } catch (e) {
+      wx.showToast({ title: e.message || "加载孩子失败", icon: "none" });
     }
   },
 
@@ -76,6 +88,64 @@ Page({
     const nick = await this.ask("修改我的昵称", "输入昵称", cur);
     if (!nick) return;
     this.run(() => api.mp.updateMe(nick));
+  },
+
+  // ---- 孩子账户管理（从每日计划页迁来，2026-11-21） ----
+  async addChild() {
+    const name = await this.ask("新建孩子", "输入孩子的名字");
+    if (!name) return;
+    await this.runChild(() => api.dp.createUser(name));
+  },
+
+  goChildHome(e) {
+    const id = e.currentTarget.dataset.id;
+    if (id) wx.setStorageSync("dp_last_child", id);
+    wx.navigateTo({
+      url: `/pages/child-home/child-home${id ? `?uid=${encodeURIComponent(id)}` : ""}`,
+    });
+  },
+
+  async renameChild(e) {
+    const id = e.currentTarget.dataset.id;
+    const cur = e.currentTarget.dataset.name;
+    const name = await this.ask("改名", "输入新名字", cur);
+    if (!name) return;
+    await this.runChild(() => api.dp.renameUser(id, name));
+  },
+
+  async deleteChild(e) {
+    const id = e.currentTarget.dataset.id;
+    const name = e.currentTarget.dataset.name;
+    const ok = await new Promise((r) =>
+      wx.showModal({
+        title: "删除孩子",
+        content: `删除「${name}」及其全部计划、目标和积分记录？此操作不可撤销。`,
+        confirmText: "删除",
+        confirmColor: "#d6453d",
+        success: (x) => r(!!x.confirm),
+      })
+    );
+    if (!ok) return;
+    // 删掉的若是「上次用的孩子」，清掉缓存，首页下次自动落到剩下的第一个
+    if (wx.getStorageSync && wx.getStorageSync("dp_last_child") === id) {
+      wx.removeStorageSync("dp_last_child");
+    }
+    await this.runChild(() => api.dp.deleteUser(id));
+  },
+
+  // 孩子操作统一执行 + 刷新列表 + 错误提示（与家庭的 run 分开，避免误刷家庭信息）
+  async runChild(fn) {
+    if (this.data.busy) return;
+    this.setData({ busy: true });
+    try {
+      await fn();
+      await this.loadChildren();
+      wx.showToast({ title: "已保存", icon: "success" });
+    } catch (e) {
+      wx.showToast({ title: e.message || "操作失败", icon: "none" });
+    } finally {
+      this.setData({ busy: false });
+    }
   },
 
   // 创建/加入家庭前的昵称输入。返回规范化后的昵称；不合法时 toast 原因并返回 null。

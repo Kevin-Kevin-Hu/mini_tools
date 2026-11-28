@@ -6,6 +6,7 @@
     "pages/dp-editor/dp-editor",
     "pages/goals/goals",
     "pages/goal-detail/goal-detail",
+    "pages/child-home/child-home",
     "pages/gifts/gifts",
     "pages/wishlist/wishlist",
     "pages/es-home/es-home",

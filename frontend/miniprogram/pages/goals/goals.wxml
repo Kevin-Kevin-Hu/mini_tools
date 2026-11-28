@@ -30,20 +30,34 @@
       <view class="inp">📅 {{newDate}}</view>
     </picker>
     <view class="lbl">计划做多少次（选填）</view>
-    <input
-      class="inp"
-      type="number"
-      placeholder="如 30。填了就不会被每天新增的任务稀释"
-      value="{{newCount}}"
-      bindinput="onNewCount"
-    />
+    <view class="cnt-chips">
+      <view
+        wx:for="{{countOptions}}"
+        wx:key="value"
+        class="cnt-chip {{item.on ? 'on' : ''}}"
+        data-v="{{item.value}}"
+        catch:tap="onNewCount"
+      >{{item.label}}</view>
+    </view>
+    <view class="cnt-hint">选了就按固定次数算进度，不会被每天新增的任务稀释；不限则按实际任务数算。</view>
+    <view class="lbl">达成后可领哪枚勋章（选填）</view>
+    <view class="medal-chips" catch:tap="noop">
+      <view
+        wx:for="{{medalList}}"
+        wx:key="id"
+        class="medal-chip {{medalId === item.id ? 'on' : ''}}"
+        data-id="{{item.id}}"
+        catch:tap="onPickMedal"
+      >{{item.icon}} {{item.name}}</view>
+      <view class="medal-chip add" catch:tap="createMedal">＋ 自己造一枚</view>
+    </view>
     <button class="btn" bind:tap="saveNew">创建目标</button>
   </view>
 
   <!-- 还没有孩子用户 -->
   <view wx:if="{{!hasUser}}" class="card">
-    <view class="hint">还没有孩子用户。先去「每日计划」建一个孩子，目标才会挂在 TA 名下。</view>
-    <button class="btn light" style="margin-top:20rpx" bind:tap="gotoDailyPlan">去建孩子</button>
+    <view class="hint">还没有孩子用户。先去「我的」→「孩子账户」建一个，目标才会挂在 TA 名下。</view>
+    <button class="btn light" style="margin-top:20rpx" bind:tap="gotoMine">去建孩子</button>
   </view>
 
   <!-- 还一个目标都没有 -->
@@ -76,6 +90,7 @@
           <text wx:if="{{item.dueText}}" class="dot">·</text>
           <text wx:if="{{item.dueText}}" class="g-due">{{item.dueText}}</text>
           <text wx:if="{{item.pace.label}}" class="pace {{item.pace.state}}">{{item.pace.label}}</text>
+          <text wx:if="{{item.medal}}" class="g-medal">{{item.medal.icon}} {{item.medal.name}}</text>
         </view>
       </view>
       <view class="g-tools" catch:tap="noop">

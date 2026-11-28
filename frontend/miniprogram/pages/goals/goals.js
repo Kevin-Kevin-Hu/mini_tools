@@ -4,6 +4,9 @@ const api = require("../../utils/api");
 const auth = require("../../utils/auth");
 const logic = require("../../utils/dailyPlanLogic");
 const tree = require("../../utils/goalTree");
+const goalCount = require("../../utils/goalCount");
+const medals = require("../../utils/medals");
+const goMedal = require("./goMedal");
 
 // 新目标默认图标：按序轮换，避免全是同一个 🎯
 const ICONS = ["🎯", "📚", "🔢", "🏃", "🎹", "🎨", "🌱", "🏆"];
@@ -29,7 +32,11 @@ Page({
     showNew: false,
     newTitle: "",
     newDate: "",
-    newCount: "",
+    newCount: 0,
+    countOptions: goalCount.options(0),
+    // 新建目标时可绑定的勋章（预设 + 自定义，来自 meta.medals）
+    medalList: [],
+    medalId: "",
     hasUser: true,
   },
 
@@ -61,7 +68,7 @@ Page({
       const uid = hit ? hit.id : users[0].id;
       const u = users.filter((x) => x.id === uid)[0];
       this.setData({ users, curUserId: uid, curUserName: u ? u.name : "", hasUser: true });
-      await this.load(uid);
+      await Promise.all([this.load(uid), goMedal.prepare(this)]);
     } catch (e) {
       this.setData({ loading: false, error: e.message });
     }
@@ -72,6 +79,8 @@ Page({
     const roots = tree.buildTree(goals, tasks, this.data.today);
     roots.forEach((r) => {
       r.open = !this._folded[r.id];
+      // 卡片上直接显示绑定的勋章名（goals.data.medal 的快照），没绑就不显示
+      r.medal = medals.bindMedal(r.data && r.data.medal);
     });
     const parts = tree.partitionDone(roots);
     this.setData({
@@ -122,8 +131,9 @@ Page({
     wx.navigateTo({ url: `/pages/goal-detail/goal-detail?id=${id}&uid=${this.data.curUserId}` });
   },
 
-  gotoDailyPlan() {
-    wx.navigateTo({ url: "/pages/dp-select/dp-select" });
+  // 建孩子的入口已迁到「我的」；mine 是 tabBar 页，用 switchTab
+  gotoMine() {
+    wx.switchTab({ url: "/pages/mine/mine" });
   },
 
   toggleNew() {
@@ -138,7 +148,17 @@ Page({
     this.setData({ newDate: e.detail.value });
   },
   onNewCount(e) {
-    this.setData({ newCount: e.detail.value });
+    const v = Number(e.currentTarget.dataset.v);
+    const next = goalCount.pick(this.data.newCount, v);
+    this.setData({ newCount: next, countOptions: goalCount.options(next) });
+  },
+
+  // ---- 新建目标时绑勋章 ----
+  onPickMedal(e) {
+    goMedal.pick(this, e);
+  },
+  createMedal() {
+    goMedal.createCustom(this);
   },
 
   // 卡片里的操作块要阻止冒泡到「进详情」
@@ -152,10 +172,13 @@ Page({
     }
     if (this._saving) return;
     this._saving = true;
+    const medal = goMedal.selected(this);
     try {
       await api.dp.createGoal(this.data.curUserId, {
         title,
         note: "",
+        // 绑定的勋章（快照存 data.medal，不动表结构；领取与完成解绑，完成后手动领）
+        data: medal ? { medal } : {},
         icon: ICONS[this.data.roots.length % ICONS.length],
         parent_id: null,
         weight: 1,
@@ -168,7 +191,13 @@ Page({
         ord: this.data.roots.length,
         created_by: "parent",
       });
-      this.setData({ showNew: false, newTitle: "", newCount: "" });
+      this.setData({
+        showNew: false,
+        newTitle: "",
+        newCount: 0,
+        countOptions: goalCount.options(0),
+        medalId: "",
+      });
       await this.load(this.data.curUserId);
       wx.showToast({ title: "已创建", icon: "success" });
     } catch (e) {

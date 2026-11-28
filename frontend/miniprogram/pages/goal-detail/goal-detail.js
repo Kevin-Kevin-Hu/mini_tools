@@ -3,9 +3,13 @@
 const api = require("../../utils/api");
 const logic = require("../../utils/dailyPlanLogic");
 const tree = require("../../utils/goalTree");
+const medals = require("../../utils/medals");
 const childOps = require("./gdChildren");
+const goalCount = require("../../utils/goalCount");
+const batch = require("../../utils/goalBatch");
 const taskOps = require("./gdTasks");
 const life = require("./gdLifecycle");
+const medalOps = require("./gdMedal");
 
 // 最多 3 层，拍平后按 id 找当前节点（找不到就是已删除 / 被移动）
 function flatten(list, out) {
@@ -45,6 +49,12 @@ Page({
     // 生命周期：完成 / 归档 / 移动到另一个父目标
     isDone: false,
     isArchived: false,
+    // 绑定的勋章 + 领取状态（完成与领取解绑：done 不等于已领）
+    badge: null,
+    badgeClaimed: false,
+    // 绑定/更换勋章：目录来自 meta.medals，未初始化时用预设兜底（不改数据）
+    medalList: [],
+    showMedalPicker: false,
     parentName: "",
     parentOptions: [],
     hasParent: false,
@@ -52,11 +62,19 @@ Page({
     // 已经到第 3 层就不能再往下拆（加子目标与移动目标都受这个限制）
     canAddChild: true,
     showAddChild: false,
-    childForm: { title: "", weight: 1, count: "" },
+    childForm: { title: "", weight: 1, count: 0 },
+    childCountOptions: goalCount.options(0),
+    countLabels: goalCount.options(0).map((o) => o.label),
+    countValues: goalCount.options(0).map((o) => o.value),
     showAddTask: false,
     taskDate: "",
     drafts: [taskOps.blankRow()],
     subj: "语文",
+    // 批量排期：任务名默认用目标名，星期多选（value 对齐 getDay，0=周日）
+    batchTitle: "",
+    batchWeeks: [],
+    weekOptions: batch.weekOptions([]),
+    batchPreview: "",
   },
 
   onLoad(q) {
@@ -81,7 +99,11 @@ Page({
       return;
     }
     try {
-      const [goals, tasks] = await Promise.all([api.dp.goals(d.uid), api.dp.goalTasks(d.uid)]);
+      const [goals, tasks, meta] = await Promise.all([
+        api.dp.goals(d.uid),
+        api.dp.goalTasks(d.uid),
+        api.dp.getChildMeta(d.uid),
+      ]);
       const all = flatten(tree.buildTree(goals, tasks, d.today));
       const node = all.filter((n) => n.id === d.goalId)[0];
       if (!node) {
@@ -108,6 +130,11 @@ Page({
         manual: Number(node.manual_pct) || 0,
         isDone: node.status === "done",
         isArchived: node.status === "archived",
+        badge: (node.data && node.data.medal) || null,
+        badgeClaimed: medals.hasBadge(meta && meta.badges, d.goalId),
+        medalList: medals.hasMedalList(meta)
+          ? medals.buildMedalList(meta)
+          : medals.PRESET_MEDALS.slice(),
         parentName: parent ? String(parent.title || "") : "",
         hasParent: !!(parent && parent.id),
         parentOptions: life.parentOptions(goals, node.id),
@@ -150,21 +177,12 @@ Page({
     this.saveField({ due_date: e.detail.value });
   },
 
-  // 计划次数：>0 作为进度的固定分母，习惯型目标不会「越做百分比越低」
-  editTarget() {
-    const g = this.data.goal;
-    if (!g) return;
-    wx.showModal({
-      title: "计划做多少次",
-      editable: true,
-      placeholderText: "填 0 表示按实际任务数算",
-      content: String(g.target_count || 0),
-      success: (r) => {
-        if (!r.confirm) return;
-        const n = Math.max(0, Math.round(Number(r.content) || 0));
-        this.saveField({ target_count: n });
-      },
-    });
+  // 计划次数：>0 作为进度的固定分母，习惯型目标不会「越做百分比越低」。
+  // 预置数字点选（picker），选完立即落库。
+  onTargetPick(e) {
+    const v = Number(this.data.countValues[Number(e.detail.value)]);
+    if (!Number.isFinite(v)) return;
+    this.saveField({ target_count: v });
   },
 
   // 手动进度：只用于「没有子目标也没有任务」的目标（家长自己判断做到哪了）
@@ -191,6 +209,21 @@ Page({
   },
   onMoveParent(e) {
     life.changeParent(this, e);
+  },
+  claimMedal() {
+    life.claimMedal(this);
+  },
+  toggleMedalPicker() {
+    medalOps.togglePicker(this);
+  },
+  closeMedalPicker() {
+    medalOps.closePicker(this);
+  },
+  pickMedal(e) {
+    medalOps.pick(this, e);
+  },
+  clearMedal() {
+    medalOps.clear(this);
   },
 
   gotoTask(e) {
@@ -227,6 +260,10 @@ Page({
 
   // ---- 任务 ----
   toggleAddTask() {
+    // 第一次打开面板时，批量任务名默认带目标标题；用户改过就不覆盖
+    if (!this.data.showAddTask && !this.data.batchTitle && this.data.goal) {
+      this.setData({ batchTitle: this.data.goal.title });
+    }
     taskOps.openPanel(this);
   },
   onTaskDate(e) {
@@ -249,6 +286,15 @@ Page({
   },
   submitTasks() {
     taskOps.submit(this);
+  },
+  onBatchTitle(e) {
+    taskOps.onBatchTitle(this, e);
+  },
+  onBatchWeek(e) {
+    taskOps.onBatchWeek(this, e);
+  },
+  submitBatch() {
+    taskOps.submitBatch(this);
   },
 
   noop() {},

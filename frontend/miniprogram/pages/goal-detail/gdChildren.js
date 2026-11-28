@@ -2,6 +2,7 @@
 // 权重是「相对整数 1~10」，改一个不用重新配平兄弟（显示时自动归一化成占比）。
 const api = require("../../utils/api");
 const tree = require("../../utils/goalTree");
+const goalCount = require("../../utils/goalCount");
 
 function clampW(n) {
   return Math.min(10, Math.max(1, Math.round(Number(n) || 1)));
@@ -38,7 +39,12 @@ function onTitle(page, e) {
 }
 
 function onCount(page, e) {
-  page.setData({ "childForm.count": e.detail.value });
+  const v = Number(e.currentTarget.dataset.v);
+  const next = goalCount.pick(page.data.childForm.count, v);
+  page.setData({
+    "childForm.count": next,
+    childCountOptions: goalCount.options(next),
+  });
 }
 
 function openChild(page, e) {
@@ -93,7 +99,11 @@ async function addChild(page) {
       ord: (page.data.children || []).length,
       created_by: "parent",
     });
-    page.setData({ showAddChild: false, childForm: { title: "", weight: 1, count: "" } });
+    page.setData({
+      showAddChild: false,
+      childForm: { title: "", weight: 1, count: 0 },
+      childCountOptions: goalCount.options(0),
+    });
     await page.load();
   } catch (err) {
     wx.showToast({ title: err.message, icon: "none" });

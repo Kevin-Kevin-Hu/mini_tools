@@ -9,13 +9,12 @@
         <view class="user-chip" wx:else>选择用户 ▾</view>
       </picker>
       <view class="grow"></view>
-      <view class="acts">
-        <view class="act" hover-class="act-hover" bind:tap="addUser">＋新建</view>
-        <view class="act {{curUserId ? '' : 'dis'}}" hover-class="act-hover" bind:tap="renameUser">改名</view>
-        <view class="act danger {{curUserId ? '' : 'dis'}}" hover-class="act-hover" bind:tap="deleteUser">删除</view>
-      </view>
+      <view class="act" hover-class="act-hover" bind:tap="gotoMine">管理孩子 ›</view>
     </view>
-    <view wx:if="{{users.length === 0}}" class="hint">还没有用户，先「＋新建」一个吧。</view>
+    <!-- 孩子的新建/改名/删除已统一到「我的」页；这里只负责切换 -->
+    <view wx:if="{{users.length === 0}}" class="hint">
+      还没有孩子。去「我的」→「孩子账户」建一个，再回来排任务。
+    </view>
   </view>
 
   <!-- 礼物兑换入口：显示当前星星总数，点进兑换页 -->

@@ -22,7 +22,9 @@
       <picker mode="date" value="{{goal.due_date}}" bindchange="onDue">
         <view class="tool">📅 {{goal.due_date || '设置截止日'}}</view>
       </picker>
-      <view class="tool" bind:tap="editTarget">计划 {{goal.target_count || 0}} 次</view>
+      <picker mode="selector" range="{{countLabels}}" bindchange="onTargetPick">
+        <view class="tool">计划 {{goal.target_count || 0}} 次 ▾</view>
+      </picker>
       <!-- 移动目标：候选里只出现合法父目标（不会成环、不超 3 层） -->
       <picker mode="selector" range="{{parentOptions}}" range-key="text" bindchange="onMoveParent">
         <view class="tool">↳ {{hasParent ? parentName : '一级目标'}}</view>
@@ -47,6 +49,37 @@
     <view wx:else class="life">
       <view class="act primary" hover-class="act-hover" bind:tap="markDone">标记完成</view>
       <view class="act" hover-class="act-hover" bind:tap="archive">归档</view>
+    </view>
+
+    <!-- 勋章：绑定后在这里展示；达成可手动领取，与「标记完成」解绑 -->
+    <view wx:if="{{badge}}" class="badge-card {{badgeClaimed ? 'got' : ''}}">
+      <view class="badge-ico">{{badge.icon}}</view>
+      <view class="badge-main">
+        <view class="badge-name">{{badge.name}}</view>
+        <view class="badge-sub">{{badgeClaimed ? '已领取 · 可在个人主页勋章墙查看' : (isDone ? '目标已达成，来领取勋章' : '达成这个目标后即可领取')}}</view>
+      </view>
+      <view wx:if="{{isDone && !badgeClaimed}}" class="badge-get" hover-class="act-hover" bind:tap="claimMedal">领取勋章</view>
+      <view wx:elif="{{badgeClaimed}}" class="badge-ok">✓</view>
+    </view>
+    <view wx:elif="{{!badgeClaimed}}" class="badge-none" hover-class="act-hover" bind:tap="toggleMedalPicker">🏅 给这个目标绑一枚勋章</view>
+
+    <!-- 未领取才能换/解绑；已领取锁定，避免与 badges 快照对不上 -->
+    <view wx:if="{{badge && !badgeClaimed}}" class="badge-ops">
+      <view class="badge-op" hover-class="act-hover" bind:tap="toggleMedalPicker">{{showMedalPicker ? '收起' : '换一枚'}}</view>
+      <view class="badge-op" hover-class="act-hover" bind:tap="clearMedal">不绑定</view>
+    </view>
+    <view wx:if="{{showMedalPicker && !badgeClaimed}}" class="medal-picker" catch:tap="noop">
+      <view class="picker-t">选一枚勋章（点一下即绑定）</view>
+      <view class="medal-chips">
+        <view
+          wx:for="{{medalList}}"
+          wx:key="id"
+          class="medal-chip {{badge && badge.id === item.id ? 'on' : ''}}"
+          data-id="{{item.id}}"
+          catch:tap="pickMedal"
+        >{{item.icon}} {{item.name}}</view>
+      </view>
+      <view class="picker-x" hover-class="act-hover" catch:tap="closeMedalPicker">收起</view>
     </view>
   </view>
 
@@ -102,7 +135,15 @@
           <view class="stp-b" hover-class="act-hover" data-d="1" catch:tap="bumpNew">＋</view>
         </view>
         <view class="f-lbl">计划次数</view>
-        <input class="inp mini" type="number" placeholder="选填" value="{{childForm.count}}" bindinput="onChildCount" />
+        <view class="cnt-chips small">
+          <view
+            wx:for="{{childCountOptions}}"
+            wx:key="value"
+            class="cnt-chip {{item.on ? 'on' : ''}}"
+            data-v="{{item.value}}"
+            catch:tap="onChildCount"
+          >{{item.label}}</view>
+        </view>
       </view>
       <button class="btn" bind:tap="addChild">添加子目标</button>
     </view>
@@ -163,6 +204,31 @@
         <view class="act" hover-class="act-hover" bind:tap="addRow">＋ 再加一个</view>
         <view class="grow"></view>
         <button class="btn" bind:tap="submitTasks">加到这一天</button>
+      </view>
+
+      <!-- 批量排期：同一个任务按星期重复，生成 N 个挂在目标上的任务 -->
+      <view class="batch-box">
+        <view class="batch-h">批量排期<text class="batch-tip">同一个任务按星期重复</text></view>
+        <input
+          class="inp"
+          placeholder="任务名（默认用目标名）"
+          value="{{batchTitle}}"
+          bindblur="onBatchTitle"
+        />
+        <view class="f-row">
+          <view class="f-lbl">每周</view>
+          <view class="wk-chips">
+            <view
+              wx:for="{{weekOptions}}"
+              wx:key="value"
+              class="wk-chip {{item.on ? 'on' : ''}}"
+              data-v="{{item.value}}"
+              catch:tap="onBatchWeek"
+            >{{item.label}}</view>
+          </view>
+        </view>
+        <view class="batch-preview">{{batchPreview}}</view>
+        <button class="btn" bind:tap="submitBatch">{{goal.target_count ? '批量排 ' + goal.target_count + ' 个' : '批量排期'}}</button>
       </view>
     </view>
 

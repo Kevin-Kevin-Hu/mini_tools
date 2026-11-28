@@ -1,9 +1,10 @@
 // 目标详情 · 生命周期：标记完成 / 重新开启 / 归档 / 移动到另一个父目标。
 // 完成度是派生值，这里只改 goals 的 status 与 parent_id，进度自然重算。
-// 达成只发徽章（child_users.meta.badges）不发星星：目标奖励会与按任务发星叠加，
-// 既造成积分通胀，也会让孩子开始挑容易的任务凑数。
+// ⚠️ 勋章「领取」与「完成」解绑：标记完成不自动发勋章，孩子点「领取勋章」才算数。
+// 完成/领取都不发星星：目标奖励会与按任务发星叠加，造成积分通胀 + 挑容易的任务凑数。
 const api = require("../../utils/api");
 const tree = require("../../utils/goalTree");
+const medals = require("../../utils/medals");
 
 // 还没做完的任务数（父目标算整棵子树），用于完成前的二次确认文案
 function openCountOf(page) {
@@ -12,16 +13,25 @@ function openCountOf(page) {
   return n;
 }
 
-async function awardBadge(page, goal) {
+// 手动领取勋章：按目标 id 幂等，重复点只会刷新不会多发。
+// 领取与完成解绑——只有孩子主动点这个按钮才写 meta.badges。
+async function claimMedal(page) {
   const uid = page.data.uid;
+  const goal = page.data.goal;
   if (!uid || !goal || !goal.id) return;
+  if (page._claiming) return;
+  page._claiming = true;
   try {
     const meta = await api.dp.getChildMeta(uid);
-    const badges = tree.addBadge(meta && meta.badges, tree.badgeOf(goal, page.data.today));
+    const medal = goal.data && goal.data.medal;
+    const badges = medals.claimBadge(meta && meta.badges, goal, medal, page.data.today);
     await api.dp.patchChildMeta(uid, { badges });
-  } catch (_e) {
-    // 徽章是仪式感，写失败不该挡住「目标已完成」这个主流程
-    wx.showToast({ title: "徽章没发出去，稍后再试", icon: "none" });
+    await page.load();
+    wx.showToast({ title: "勋章已领取 🏅", icon: "success" });
+  } catch (e) {
+    wx.showToast({ title: e.message || "领取失败", icon: "none" });
+  } finally {
+    page._claiming = false;
   }
 }
 
@@ -43,9 +53,9 @@ async function markDone(page) {
   if (!ok) return;
   try {
     await api.dp.updateGoal(g.id, { status: "done" });
-    await awardBadge(page, g);
     await page.load();
-    wx.showToast({ title: "目标达成 🏅", icon: "none" });
+    // 完成只置状态：勋章由孩子后来在详情页点「领取」才发（完成与领取解绑）
+    wx.showToast({ title: "目标达成 🎉", icon: "none" });
   } catch (e) {
     wx.showToast({ title: e.message, icon: "none" });
   }
@@ -120,4 +130,12 @@ async function changeParent(page, e) {
   }
 }
 
-module.exports = { markDone, reopen, archive, changeParent, parentOptions, openCountOf };
+module.exports = {
+  markDone,
+  reopen,
+  archive,
+  changeParent,
+  parentOptions,
+  openCountOf,
+  claimMedal,
+};

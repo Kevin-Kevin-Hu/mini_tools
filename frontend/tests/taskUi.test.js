@@ -88,7 +88,7 @@ const DELETE_SITES = [
   ["pages/dp-editor/dpCommon.js", "async function remove("],
   ["pages/gifts/gifts.js", "async removeGift("],
   ["pages/wishlist/wishlist.js", "async onRemoveWant("],
-  ["pages/dp-select/dp-select.js", "async deleteUser("],
+  ["pages/mine/mine.js", "async deleteChild("],
   ["pages/dp-select/dp-select.js", "async deletePlan("],
   ["pages/goals/goals.js", "async deleteGoal("],
   ["pages/goal-detail/goal-detail.js", "async deleteGoal("],

@@ -32,10 +32,16 @@
     </view>
     <view class="grid">
       <view wx:for="{{gifts}}" wx:key="id" class="gift">
-        <!-- 礼物全部是数据，每一条都能真删 -->
+        <!-- 礼物全部是数据，每一条都能改星星数、都能真删 -->
         <view
-          class="g-del"
-          hover-class="g-del-hover"
+          class="g-corner g-edit"
+          hover-class="g-corner-hover"
+          data-id="{{item.id}}"
+          catch:tap="editGift"
+        >✎</view>
+        <view
+          class="g-corner g-del"
+          hover-class="g-corner-hover"
           data-id="{{item.id}}"
           catch:tap="removeGift"
         >✕</view>
@@ -60,10 +66,10 @@
     </view>
   </view>
 
-  <!-- 添加礼物：图标 + 名称 + 星星数，一次填完 -->
+  <!-- 添加/编辑礼物：图标 + 名称 + 星星数，一次填完 -->
   <view wx:if="{{formOpen}}" class="gmask" catch:tap="closeForm">
     <view class="gsheet" catch:tap="noop">
-      <view class="gs-title">添加礼物</view>
+      <view class="gs-title">{{formEditing ? '编辑礼物' : '添加礼物'}}</view>
       <view class="gs-icon-row">
         <view class="gs-icon" hover-class="gs-icon-hover" bind:tap="onFormIconTap">{{formIcon}}</view>
         <view class="gs-icon-tip" bind:tap="onFormIconTap">{{formEmojiOpen ? '收起图标' : '点击更换图标 ›'}}</view>

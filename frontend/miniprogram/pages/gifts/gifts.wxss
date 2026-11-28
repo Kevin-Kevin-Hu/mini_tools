@@ -196,11 +196,10 @@
   border-color: #c9d9fb;
   color: #2f6fed;
 }
-/* 卡片右上角删除角标（所有礼物都是数据，都能删） */
-.g-del {
+/* 卡片右上角角标：编辑（✎）在左、删除（✕）在右，都是低调小按钮 */
+.g-corner {
   position: absolute;
   top: 8rpx;
-  right: 8rpx;
   width: 40rpx;
   height: 40rpx;
   border-radius: 50%;
@@ -210,10 +209,16 @@
   line-height: 40rpx;
   text-align: center;
 }
+.g-edit {
+  right: 56rpx;
+}
+.g-del {
+  right: 8rpx;
+}
 .gift {
   position: relative;
 }
-.g-del-hover {
+.g-corner-hover {
   background: #e3e8f0;
   color: #5b6577;
 }

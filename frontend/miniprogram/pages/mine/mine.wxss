@@ -76,3 +76,21 @@
   padding: 8rpx 24rpx;
   font-size: 24rpx;
 }
+
+/* 孩子账户行 */
+.child-row {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+  padding: 12rpx 0;
+  border-bottom: 1rpx solid #f2f4f8;
+}
+.c-act {
+  font-size: 24rpx;
+  color: #2f6fed;
+  padding: 8rpx 12rpx;
+  flex: 0 0 auto;
+}
+.c-act.danger {
+  color: #d6453d;
+}

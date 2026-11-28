@@ -52,7 +52,13 @@ Page({
     const stars = u && u.meta && u.meta.stars ? u.meta.stars : 0;
     // 记住上次用的孩子：首页「每日计划」入口直接进这个孩子的当日任务页
     wx.setStorageSync("dp_last_child", uid);
-    this.setData({ curUserId: uid, curUserName: u ? u.name : "", curUserStars: stars, plans: [], loading: true });
+    this.setData({
+      curUserId: uid,
+      curUserName: u ? u.name : "",
+      curUserStars: stars,
+      plans: [],
+      loading: true,
+    });
     try {
       const plans = await api.dp.plans(uid);
       this.setData({ plans: this.decoratePlans(plans), loading: false });
@@ -84,34 +90,10 @@ Page({
     if (u) this.selectUser(u.id);
   },
 
-  // ---- 孩子用户管理（归属当前微信用户） ----
-  async addUser() {
-    const r = await this.askText("新建用户", "输入名字");
-    if (!r) return;
-    const u = await api.dp.createUser(r);
-    this.setData({ users: [...this.data.users, u] });
-    await this.selectUser(u.id);
-  },
-
-  async renameUser() {
-    if (!this.data.curUserId) return;
-    const r = await this.askText("改名", "输入新名字", this.data.curUserName);
-    if (!r) return;
-    await api.dp.renameUser(this.data.curUserId, r);
-    const users = this.data.users.map((u) =>
-      u.id === this.data.curUserId ? Object.assign({}, u, { name: r }) : u
-    );
-    this.setData({ users, curUserName: r });
-  },
-
-  async deleteUser() {
-    if (!this.data.curUserId) return;
-    const ok = await this.confirm(`删除「${this.data.curUserName}」及其全部计划？`);
-    if (!ok) return;
-    await api.dp.deleteUser(this.data.curUserId);
-    const users = this.data.users.filter((u) => u.id !== this.data.curUserId);
-    this.setData({ users, plans: [], curUserId: null, curUserName: "" });
-    if (users.length) await this.selectUser(users[0].id);
+  // 孩子的新建/改名/删除已迁到「我的」→「孩子账户」，这里只负责切换。
+  // mine 是 tabBar 页，必须用 switchTab（navigateTo 跳不过去）。
+  gotoMine() {
+    wx.switchTab({ url: "/pages/mine/mine" });
   },
 
   // ---- 计划 ----
@@ -232,22 +214,6 @@ Page({
   noop() {},
 
   // ---- 通用弹窗 ----
-  askText(title, placeholder, defaultValue) {
-    return new Promise((resolve) => {
-      wx.showModal({
-        title,
-        editable: true,
-        placeholderText: placeholder,
-        content: defaultValue || "",
-        success: (r) => {
-          if (r.confirm) {
-            const v = (r.content || "").trim();
-            resolve(v || null);
-          } else resolve(null);
-        },
-      });
-    });
-  },
   confirm(msg) {
     return new Promise((resolve) => {
       wx.showModal({ title: "确认", content: msg, success: (r) => resolve(!!r.confirm) });

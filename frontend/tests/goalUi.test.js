@@ -184,7 +184,7 @@ function lifePage() {
   };
 }
 
-test("markDone：只改状态 + 发徽章，绝不碰积分", async () => {
+test("markDone：只改状态，不自动发勋章、不碰积分（完成与领取解绑）", async () => {
   apiCalls.length = 0;
   metaNow = { stars: 10, badges: [{ id: "old", title: "旧徽章" }] };
   confirmed = true;
@@ -192,14 +192,34 @@ test("markDone：只改状态 + 发徽章，绝不碰积分", async () => {
   await life.markDone(p);
   const upd = apiCalls.filter((c) => c[0] === "updateGoal")[0];
   assert.deepEqual(plain(upd), ["updateGoal", "g1", { status: "done" }]);
-  const pm = apiCalls.filter((c) => c[0] === "patchChildMeta")[0];
-  assert.deepEqual(
-    plain(pm[2].badges).map((b) => b.id),
-    ["g1", "old"],
-    "新徽章在前，旧徽章保留"
+  assert.equal(
+    apiCalls.filter((c) => c[0] === "patchChildMeta").length,
+    0,
+    "标记完成不再写 meta：勋章由孩子之后主动点「领取」才发"
   );
-  assert.equal(pm[2].stars, undefined, "徽章不能顺手改积分");
   assert.equal(p.loads, 1);
+});
+
+test("claimMedal：手动领取按目标 id 幂等，不碰积分，重复点不新增", async () => {
+  apiCalls.length = 0;
+  metaNow = { stars: 10, badges: [{ goalId: "old", name: "旧勋章" }] };
+  const p = lifePage();
+  p.data.goal.data = { medal: { id: "read", name: "阅读之星", icon: "📖" } };
+  await life.claimMedal(p);
+  const pm = apiCalls.filter((c) => c[0] === "patchChildMeta")[0];
+  assert.ok(pm, "领取写了 meta.badges");
+  const badges = plain(pm[2].badges);
+  assert.equal(badges[0].goalId, "g1", "新勋章在前");
+  assert.equal(badges[0].name, "阅读之星");
+  assert.equal(pm[2].stars, undefined, "领取不能顺手改积分");
+  assert.equal(badges.filter((b) => b.goalId === "g1").length, 1);
+
+  // 重复点：meta 里已有 g1，再领只刷新不新增
+  apiCalls.length = 0;
+  metaNow = { stars: 10, badges };
+  await life.claimMedal(p);
+  const pm2 = apiCalls.filter((c) => c[0] === "patchChildMeta")[0];
+  assert.equal(plain(pm2[2].badges).filter((b) => b.goalId === "g1").length, 1, "重复领取不新增");
 });
 
 test("markDone：还有没做完的任务时确认文案要说清数量", async () => {
@@ -211,7 +231,7 @@ test("markDone：还有没做完的任务时确认文案要说清数量", async 
   assert.ok(log.modals[0].content.includes("还有 1 个任务没做完"));
 });
 
-test("markDone：已完成的目标再点一次不重复发徽章", async () => {
+test("markDone：已完成的目标再点一次直接返回，不重复写库", async () => {
   apiCalls.length = 0;
   const p = lifePage();
   p.data.goal.status = "done";
@@ -298,6 +318,27 @@ test("WXML：目标列表把进行中与已完成分开", () => {
   assert.ok(wxml.includes('wx:for="{{activeRoots}}"'));
   assert.ok(wxml.includes('bind:tap="toggleDone"'));
   assert.ok(wxml.includes('wx:for="{{doneRoots}}"'));
+});
+
+test("计划次数改成预置点选：三处入口都不再是手输 number 输入框", () => {
+  const create = src("pages/goals/goals.wxml");
+  assert.ok(create.includes('wx:for="{{countOptions}}"'), "创建表单有预置 chips");
+  assert.ok(create.includes('catch:tap="onNewCount"'));
+  assert.ok(!create.includes('placeholder="如 30'), "去掉旧的说明式输入框");
+
+  const detail = src("pages/goal-detail/goal-detail.wxml");
+  assert.ok(detail.includes('range="{{countLabels}}"'), "头部改次数用 picker 选预置值");
+  assert.ok(detail.includes('bindchange="onTargetPick"'));
+  assert.ok(!detail.includes('bind:tap="editTarget"'), "不再弹输入框");
+  assert.ok(detail.includes('wx:for="{{childCountOptions}}"'), "子目标表单也用 chips");
+  assert.ok(!detail.includes('placeholder="选填"'), "子目标不再手输次数");
+
+  const gjs = src("pages/goals/goals.js");
+  assert.ok(gjs.includes("goalCount.pick"));
+  const djs = src("pages/goal-detail/goal-detail.js");
+  assert.ok(djs.includes("countValues[Number(e.detail.value)]"));
+  const cjs = src("pages/goal-detail/gdChildren.js");
+  assert.ok(cjs.includes("goalCount.pick"));
 });
 
 test("徽章走 meta.badges，不新增表、不走 star_ledger", () => {

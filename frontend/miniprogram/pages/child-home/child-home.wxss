@@ -1,0 +1,150 @@
+.pad {
+  padding: 48rpx 32rpx;
+}
+.card {
+  background: #fff;
+  border: 1rpx solid var(--line);
+  border-radius: 24rpx;
+  padding: 26rpx 28rpx;
+  margin: 0 24rpx 20rpx;
+}
+.grow {
+  flex: 1;
+}
+.hint {
+  color: var(--muted);
+  font-size: 24rpx;
+  line-height: 1.6;
+}
+
+/* 身份卡 */
+.profile {
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+}
+.avatar {
+  width: 96rpx;
+  height: 96rpx;
+  border-radius: 50%;
+  background: var(--brand-weak);
+  color: var(--brand);
+  font-size: 40rpx;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+.p-name {
+  font-size: 34rpx;
+  font-weight: 700;
+}
+.p-sub {
+  font-size: 24rpx;
+  color: var(--muted);
+  margin-top: 6rpx;
+}
+
+/* 统计卡 */
+.stats {
+  display: flex;
+  gap: 12rpx;
+  margin: 0 24rpx 20rpx;
+}
+.stat {
+  flex: 1;
+  background: #fff;
+  border: 1rpx solid var(--line);
+  border-radius: 20rpx;
+  padding: 20rpx 8rpx;
+  text-align: center;
+}
+.s-num {
+  font-size: 40rpx;
+  font-weight: 800;
+  color: var(--brand);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.s-lbl {
+  font-size: 22rpx;
+  color: var(--muted);
+  margin-top: 10rpx;
+}
+
+/* 勋章墙 */
+.sec-h {
+  display: flex;
+  align-items: center;
+}
+.sec-t {
+  font-size: 30rpx;
+  font-weight: 700;
+}
+.wall {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18rpx;
+  margin-top: 20rpx;
+}
+.m {
+  width: calc((100% - 36rpx) / 3);
+  text-align: center;
+  padding: 16rpx 4rpx;
+  background: #fff9ed;
+  border: 1rpx solid #f3ddaf;
+  border-radius: 18rpx;
+  box-sizing: border-box;
+}
+.m.pending {
+  background: #f7f8fa;
+  border-color: var(--line);
+}
+.m-ico {
+  font-size: 48rpx;
+  line-height: 1.1;
+}
+.m-name {
+  font-size: 23rpx;
+  color: #7a5200;
+  margin-top: 8rpx;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.m.pending .m-name {
+  color: var(--muted);
+}
+.m-at {
+  font-size: 20rpx;
+  color: #a08144;
+  margin-top: 4rpx;
+}
+.m.pending .m-at {
+  color: #b0b8c4;
+}
+
+/* 快捷入口 */
+.links {
+  padding-top: 8rpx;
+  padding-bottom: 8rpx;
+}
+.link {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  padding: 20rpx 4rpx;
+  font-size: 28rpx;
+  border-bottom: 1rpx solid #f2f4f8;
+}
+.link:last-child {
+  border-bottom: none;
+}
+.l-ico {
+  font-size: 34rpx;
+}
+.l-arrow {
+  font-size: 36rpx;
+  color: #b9c0cc;
+}

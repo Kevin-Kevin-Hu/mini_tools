@@ -59,4 +59,24 @@ function addGift(meta, item) {
   return Object.assign({}, m, { gifts: arr(m.gifts).concat([item]) });
 }
 
-module.exports = { DEFAULT_GIFTS, hasGiftList, seedGifts, buildGiftList, deleteGift, addGift };
+// 编辑一件礼物：只覆盖指定 id 的字段，id 保持不变（心愿/兑换记录按 giftId 引用历史）。
+// 其它礼物和 wishes/redeemed/stars 都不动，返回新的 meta。
+function updateGift(meta, id, patch) {
+  const m = meta || {};
+  if (!id || !patch) return Object.assign({}, m);
+  return Object.assign({}, m, {
+    gifts: arr(m.gifts).map((g) =>
+      g && g.id === id ? Object.assign({}, g, patch, { id: g.id }) : g
+    ),
+  });
+}
+
+module.exports = {
+  DEFAULT_GIFTS,
+  hasGiftList,
+  seedGifts,
+  buildGiftList,
+  deleteGift,
+  addGift,
+  updateGift,
+};

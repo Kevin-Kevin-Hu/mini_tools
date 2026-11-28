@@ -1,0 +1,73 @@
+<view wx:if="{{loading}}" class="hint pad">加载中…</view>
+<view wx:elif="{{error}}" class="hint pad">{{error}}</view>
+<block wx:else>
+  <!-- 身份卡 -->
+  <view class="card profile">
+    <view class="avatar">{{avatar}}</view>
+    <view class="grow">
+      <view class="p-name">{{name}}</view>
+      <view class="p-sub" wx:if="{{streak > 0}}">🔥 连续打卡 {{streak}} 天</view>
+      <view class="p-sub" wx:else>今天开始，攒一个连续打卡吧</view>
+    </view>
+  </view>
+
+  <!-- 三个统计卡 -->
+  <view class="stats">
+    <view class="stat">
+      <view class="s-num">{{stats.stars}}</view>
+      <view class="s-lbl">⭐ 星星</view>
+    </view>
+    <view class="stat" bind:tap="gotoGifts">
+      <view class="s-num">{{stats.gifts}}</view>
+      <view class="s-lbl">🎁 礼物</view>
+    </view>
+    <view class="stat">
+      <view class="s-num">{{stats.badges}}</view>
+      <view class="s-lbl">🏅 勋章</view>
+    </view>
+  </view>
+
+  <!-- 勋章墙 -->
+  <view class="card">
+    <view class="sec-h">
+      <view class="sec-t">勋章墙</view>
+      <view class="grow"></view>
+      <view class="hint" wx:if="{{wall.length}}">{{stats.badges}} 枚已领</view>
+    </view>
+    <view wx:if="{{!wall.length}}" class="hint">
+      还没有勋章。建目标时绑一枚，达成后就能在这里领到。
+    </view>
+    <view wx:else class="wall">
+      <view
+        wx:for="{{wall}}"
+        wx:key="goalId"
+        class="m {{item.claimed ? '' : 'pending'}}"
+        data-id="{{item.goalId}}"
+        bind:tap="gotoGoals"
+      >
+        <view class="m-ico">{{item.claimed ? item.icon : '❔'}}</view>
+        <view class="m-name">{{item.name || '待领取'}}</view>
+        <view class="m-at">{{item.claimed ? (item.at || '已领取') : '待领取'}}</view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 快捷入口 -->
+  <view class="card links">
+    <view class="link" bind:tap="gotoGifts">
+      <view class="l-ico">🎁</view>
+      <view class="grow">礼物商店</view>
+      <view class="l-arrow">›</view>
+    </view>
+    <view class="link" bind:tap="gotoWishlist">
+      <view class="l-ico">💝</view>
+      <view class="grow">我的心愿单</view>
+      <view class="l-arrow">›</view>
+    </view>
+    <view class="link" bind:tap="gotoGoals">
+      <view class="l-ico">🎯</view>
+      <view class="grow">我的目标</view>
+      <view class="l-arrow">›</view>
+    </view>
+  </view>
+</block>

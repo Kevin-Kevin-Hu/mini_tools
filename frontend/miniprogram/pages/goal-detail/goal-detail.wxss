@@ -1,5 +1,12 @@
 @import "../goals/goals.wxss";
 
+/* 子目标面板里的次数 chips：空间窄，缩小一档 */
+.cnt-chips.small .cnt-chip {
+  min-width: 64rpx;
+  padding: 10rpx 14rpx;
+  font-size: 24rpx;
+}
+
 /* 详情页复用列表页的基础类（.act/.bar/.pace/.del/.inp/.hint…），只补自己的 */
 
 .card {
@@ -216,7 +223,10 @@
   width: 100%;
 }
 .inp.mini {
-  padding: 12rpx 18rpx;
+  /* 同 .inp：固定高度 + 相等行高，避免原生 input 文字被裁（此处是详情页的小输入框） */
+  height: 60rpx;
+  line-height: 60rpx;
+  padding: 0 18rpx;
   font-size: 26rpx;
   width: auto;
   flex: 0 0 auto;
@@ -291,6 +301,58 @@
   width: auto;
 }
 
+/* ---------- 批量排期 ---------- */
+.batch-box {
+  margin-top: 20rpx;
+  padding-top: 20rpx;
+  border-top: 1rpx dashed var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 14rpx;
+}
+.batch-h {
+  display: flex;
+  align-items: baseline;
+  gap: 12rpx;
+  font-size: 26rpx;
+  font-weight: 700;
+  color: #2b3446;
+}
+.batch-tip {
+  font-size: 21rpx;
+  font-weight: 400;
+  color: var(--muted);
+}
+.wk-chips {
+  display: flex;
+  gap: 8rpx;
+  flex-wrap: wrap;
+}
+.wk-chip {
+  min-width: 44rpx;
+  text-align: center;
+  font-size: 24rpx;
+  padding: 8rpx 10rpx;
+  border-radius: 999rpx;
+  background: #fff;
+  border: 1rpx solid var(--line);
+  color: #48536b;
+}
+.wk-chip.on {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #fff;
+  font-weight: 600;
+}
+.batch-preview {
+  font-size: 22rpx;
+  line-height: 1.55;
+  color: #6b7a99;
+  background: #eef3fe;
+  border-radius: 12rpx;
+  padding: 12rpx 16rpx;
+}
+
 /* ---------- 任务列表 ---------- */
 .day {
   margin-top: 18rpx;
@@ -335,6 +397,122 @@
   font-size: 22rpx;
   color: var(--muted);
   flex: 0 0 auto;
+}
+
+/* ---------- 绑定的勋章（完成与领取解绑） ---------- */
+.badge-card {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  margin-top: 18rpx;
+  padding: 18rpx 20rpx;
+  background: #fff9ed;
+  border: 1rpx solid #f3ddaf;
+  border-radius: 16rpx;
+}
+.badge-card.got {
+  background: var(--green-bg);
+  border-color: #c9e8d3;
+}
+.badge-ico {
+  font-size: 44rpx;
+  line-height: 1;
+  flex: 0 0 auto;
+}
+.badge-main {
+  flex: 1;
+  min-width: 0;
+}
+.badge-name {
+  font-size: 27rpx;
+  font-weight: 700;
+  color: #7a5200;
+}
+.badge-card.got .badge-name {
+  color: var(--green);
+}
+.badge-sub {
+  font-size: 21rpx;
+  color: #a08144;
+  margin-top: 4rpx;
+  line-height: 1.35;
+}
+.badge-card.got .badge-sub {
+  color: #5c9c74;
+}
+.badge-get {
+  flex: 0 0 auto;
+  font-size: 23rpx;
+  color: #fff;
+  background: var(--orange);
+  border-radius: 999rpx;
+  padding: 10rpx 20rpx;
+  font-weight: 700;
+}
+.badge-ok {
+  flex: 0 0 auto;
+  font-size: 28rpx;
+  color: var(--green);
+  padding: 0 8rpx;
+}
+.badge-none {
+  margin-top: 18rpx;
+  padding: 16rpx 20rpx;
+  border: 1rpx dashed #e3c98f;
+  border-radius: 16rpx;
+  font-size: 24rpx;
+  color: #a08144;
+  text-align: center;
+}
+.badge-ops {
+  display: flex;
+  gap: 16rpx;
+  margin-top: 12rpx;
+}
+.badge-op {
+  font-size: 22rpx;
+  color: #a08144;
+  padding: 6rpx 16rpx;
+  border: 1rpx solid #f3ddaf;
+  border-radius: 999rpx;
+}
+.medal-picker {
+  margin-top: 16rpx;
+  padding: 20rpx;
+  background: #fffcf5;
+  border: 1rpx solid #f3ddaf;
+  border-radius: 16rpx;
+}
+.picker-t {
+  font-size: 23rpx;
+  color: #8a6d3b;
+  margin-bottom: 14rpx;
+}
+.medal-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10rpx;
+}
+.medal-chip {
+  font-size: 23rpx;
+  padding: 10rpx 18rpx;
+  border-radius: 999rpx;
+  background: #fff;
+  border: 1rpx solid var(--line);
+  color: #4a5670;
+  line-height: 1.3;
+}
+.medal-chip.on {
+  background: #fff2d6;
+  border-color: #e6b95c;
+  color: #8a6d3b;
+  font-weight: 700;
+}
+.picker-x {
+  margin-top: 16rpx;
+  font-size: 22rpx;
+  color: var(--muted);
+  text-align: right;
 }
 
 /* ---------- 底部 ---------- */

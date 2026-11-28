@@ -44,8 +44,9 @@ Page({
     wishCount: 0,
     gotCount: 0,
     giftEmojis: GIFT_EMOJIS,
-    // 添加礼物的自绘表单：图标 + 名称 + 星星数一次填完
+    // 添加/编辑礼物的自绘表单：图标 + 名称 + 星星数一次填完
     formOpen: false,
+    formEditing: false, // true=编辑已有礼物，false=新增
     formIcon: "🎁",
     formName: "",
     formCost: String(DEFAULT_COST),
@@ -221,12 +222,14 @@ Page({
     }
   },
 
-  // —— 添加礼物：自绘弹窗，默认带图标，点图标可换 ——
+  // —— 添加 / 编辑礼物：同一自绘弹窗，新增走 addGift，编辑走 updateGift ——
   openForm() {
+    this._formEditId = "";
     this._nameDraft = "";
     this._costDraft = String(DEFAULT_COST);
     this.setData({
       formOpen: true,
+      formEditing: false,
       formIcon: "🎁",
       formName: "",
       formCost: String(DEFAULT_COST),
@@ -235,6 +238,23 @@ Page({
   },
   addGift() {
     this.openForm();
+  },
+  // 编辑入口：预填已有礼物，id 存私有字段（不进 data，也不允许改）
+  editGift(e) {
+    const id = e.currentTarget.dataset.id;
+    const g = (this.data.gifts || []).filter((x) => x.id === id)[0];
+    if (!g) return;
+    this._formEditId = id;
+    this._nameDraft = String(g.name || "");
+    this._costDraft = String(g.cost);
+    this.setData({
+      formOpen: true,
+      formEditing: true,
+      formIcon: g.icon || "🎁",
+      formName: String(g.name || ""),
+      formCost: String(g.cost),
+      formEmojiOpen: false,
+    });
   },
   // 输入时只存草稿不 setData，避免每次重渲染打断中文输入法组字
   onFormName(e) {
@@ -258,23 +278,26 @@ Page({
     if (!name) return wx.showToast({ title: "先填个名字吧", icon: "none" });
     const raw = Number(this._costDraft);
     const cost = raw > 0 ? Math.floor(raw) : DEFAULT_COST;
+    const editing = !!this._formEditId;
     const item = {
-      id: "gift-" + Date.now(),
+      id: editing ? this._formEditId : "gift-" + Date.now(),
       name,
       cost,
       icon: this.data.formIcon,
     };
     const oldMeta = this._meta || {};
-    const meta = catalog.addGift(oldMeta, item);
+    const meta = editing
+      ? catalog.updateGift(oldMeta, this._formEditId, item)
+      : catalog.addGift(oldMeta, item);
     this._meta = meta;
     try {
       await api.dp.patchChildMeta(this.data.childUserId, { gifts: meta.gifts });
       this.setData({ formOpen: false, formEmojiOpen: false });
       this.buildList();
-      wx.showToast({ title: "已添加礼物", icon: "success" });
+      wx.showToast({ title: editing ? "已保存修改" : "已添加礼物", icon: "success" });
     } catch (_e) {
       this._meta = oldMeta;
-      wx.showToast({ title: "添加失败", icon: "none" });
+      wx.showToast({ title: editing ? "保存失败" : "添加失败", icon: "none" });
     }
   },
 

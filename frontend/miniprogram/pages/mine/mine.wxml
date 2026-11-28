@@ -57,4 +57,22 @@
     </view>
     <view class="hint">退出后你自己的数据（孩子、计划等）仍然保留在你的账号下，不受影响。</view>
   </view>
+
+  <!-- 孩子账户：全家共享的孩子列表，在这里新建 / 改名 / 删除 -->
+  <view wx:if="{{me.family}}" class="card">
+    <view class="row">
+      <view class="h2" style="margin-bottom:0">孩子账户</view>
+      <view class="grow"></view>
+      <view class="mini-btn" bind:tap="addChild">＋ 新建孩子</view>
+    </view>
+    <view wx:if="{{children.length === 0}}" class="hint">还没有孩子。建一个孩子后，就能在「每日计划」里给 TA 排任务了。</view>
+    <view wx:for="{{children}}" wx:key="id" class="child-row">
+      <view class="m-avatar">{{item.name ? item.name[0] : '孩'}}</view>
+      <view class="m-name">{{item.name}}</view>
+      <view class="grow"></view>
+      <view class="c-act" bind:tap="goChildHome" data-id="{{item.id}}">主页</view>
+      <view class="c-act" bind:tap="renameChild" data-id="{{item.id}}" data-name="{{item.name}}">改名</view>
+      <view class="c-act danger" bind:tap="deleteChild" data-id="{{item.id}}" data-name="{{item.name}}">删除</view>
+    </view>
+  </view>
 </block>
