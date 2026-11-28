@@ -45,7 +45,7 @@
         data-id="{{item.goalId}}"
         bind:tap="gotoGoals"
       >
-        <view class="m-ico">{{item.claimed ? item.icon : '❔'}}</view>
+        <view class="m-ico">{{item.icon || '🏅'}}</view>
         <view class="m-name">{{item.name || '待领取'}}</view>
         <view class="m-at">{{item.claimed ? (item.at || '已领取') : '待领取'}}</view>
       </view>

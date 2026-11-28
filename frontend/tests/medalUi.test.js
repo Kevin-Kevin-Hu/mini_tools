@@ -67,6 +67,10 @@ test("个人主页：只从我的页孩子列表进入 + 勋章墙接线", () =>
   assert.match(wxml, /stats\.gifts/, "礼物数量");
   assert.match(wxml, /stats\.badges/, "勋章数量");
   assert.match(wxml, /wx:for="\{\{wall\}\}"/, "勋章墙数据驱动");
+  assert.match(wxml, /\{\{item\.icon \|\| '🏅'\}\}/, "待领取也显示绑定的图标，无图标回退勋章占位");
+  assert.ok(!wxml.includes("❔"), "勋章墙不许出现问号占位");
+  const wxss = src("miniprogram/pages/child-home/child-home.wxss");
+  assert.match(wxss, /\.m\.pending \.m-ico/, "待领取图标灰显，与已领取区分");
   const js = src("miniprogram/pages/child-home/child-home.js");
   assert.match(js, /api\.dp\.planDayFlags\(uid, dates\)/, "连续打卡走轻量标记查询");
   assert.match(js, /medals\.buildWall\(meta, goals\)/, "勋章墙组装");
