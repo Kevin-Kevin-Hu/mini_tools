@@ -1,3 +1,6 @@
 {
-  "navigationBarTitleText": "孩子主页"
+  "navigationBarTitleText": "孩子主页",
+  "usingComponents": {
+    "child-chip": "../../components/child-chip/index"
+  }
 }

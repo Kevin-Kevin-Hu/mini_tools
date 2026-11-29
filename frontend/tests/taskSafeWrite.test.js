@@ -79,9 +79,12 @@ test("api.deleteTask 调 delete_task_item，一次只删一条", async () => {
     },
   };
   const api = loadReal(path.join(ROOT, "utils/api.js"), { cloud: cloudStub });
-  await api.dp.deleteTask("p1", "t1");
+  await api.dp.deleteTask("c1", "2026-11-29", "t1");
   assert.equal(calls.length, 1);
-  assert.deepEqual(plain(calls[0]), ["delete_task_item", { p_plan_id: "p1", p_tid: "t1" }]);
+  assert.deepEqual(plain(calls[0]), [
+    "delete_task_item",
+    { p_child_id: "c1", p_plan_date: "2026-11-29", p_tid: "t1" },
+  ]);
 });
 
 test("api.saveTasks 传空数组也不报错（纯 upsert 语义，空列表是合法的 no-op）", async () => {
@@ -97,8 +100,11 @@ test("api.saveTasks 传空数组也不报错（纯 upsert 语义，空列表是�
     },
   };
   const api = loadReal(path.join(ROOT, "utils/api.js"), { cloud: cloudStub });
-  await api.dp.saveTasks("p1", []);
-  assert.deepEqual(plain(calls[0]), ["save_task_items", { p_plan_id: "p1", p_items: [] }]);
+  await api.dp.saveTasks("c1", "2026-11-29", []);
+  assert.deepEqual(plain(calls[0]), [
+    "save_task_items",
+    { p_child_id: "c1", p_plan_date: "2026-11-29", p_items: [] },
+  ]);
 });
 
 // ---------- ④ 页面守卫：加载前绝不写 ----------
@@ -117,7 +123,7 @@ test("编辑页在任务加载完成前禁止任何保存（单条与定序都�
 test("删除任务：先显式删库成功，再改内存", () => {
   const s = src("pages/dp-editor/dpTasks.js");
   const fn = s.slice(s.indexOf("async function removeWithConfirm"), s.indexOf("// ↑↓ 上下移动"));
-  assert.match(fn, /api\.dp\.deleteTask\(planId, t\.tid\)/);
+  assert.match(fn, /api\.dp\.deleteTask\(uid, date, t\.tid\)/);
   assert.ok(
     fn.indexOf("deleteTask") < fn.indexOf("remove(page, e)"),
     "删库成功后才动内存，否则界面和云端会不一致"

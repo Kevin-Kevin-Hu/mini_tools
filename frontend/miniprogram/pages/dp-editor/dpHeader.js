@@ -1,14 +1,8 @@
 // 每日计划 · 任务页头部：孩子头像 + 星星总数 + 本周日期条。
 // 从 dp-editor.js 抽出（AGENTS.md 单文件 ≤500 行硬约束），宿主要通过 this 传进来。
-// 数据来源：child_users（name/meta.avatar/stars）+ plans（判「这天有没有计划、完成到哪」）。
+// 数据来源：child_users（name/meta.avatar/stars）+ task_items（判「这天有没有任务、完成到哪」）。
 const api = require("../../utils/api");
 const logic = require("../../utils/dailyPlanLogic");
-
-function askConfirm(msg) {
-  return new Promise((resolve) =>
-    wx.showModal({ title: "确认", content: msg, success: (r) => resolve(!!r.confirm) })
-  );
-}
 
 // 单日状态：cur=当前查看的一天，today=今天，full=任务全完成（✓），past=过去且无计划。
 function decorateDay(plansByDate, date, baseDate, today) {
@@ -227,78 +221,49 @@ function calAction(page, a, date) {
   return undefined;
 }
 
-// 点了日期条上的某天：有该天计划就就地切过去，没有就问一句再建。
-// 就地换计划（page.switchPlan）只重拉计划+任务，不重建页面 —— 头像/星星/常用任务
-// 都与日期无关，不必重拉；每条编辑在操作时已即时落库，切走无需兜底保存。
+// 点了日期条上的某天：日期即计划 id，直接就地切过去。
+// 空日期不再需要「建计划」——task_items 直挂日期，没任务就是空白页。
+// 就地切换（page.switchPlan）只重拉任务，头像/星星/常用任务/目标都与日期无关。
 async function switchDay(page, date) {
   const plan = page.data.plan;
   if (!date || !plan || date === plan.plan_date) return;
-  const uid = page.data.userId;
-  if (!uid) return;
-  const target = (page._plansByDate || {})[date];
-  if (target) {
-    await page.switchPlan(target.id, date);
-    return;
-  }
-  const ok = await askConfirm(`${date} 还没有计划，新建一份？`);
-  if (!ok) return;
-  try {
-    const p = await api.dp.createPlan(uid, date, "07:00");
-    await page.switchPlan(p.id, date);
-  } catch (e) {
-    wx.showToast({ title: (e && e.message) || "新建失败", icon: "none" });
-  }
+  if (!page.data.userId) return;
+  await page.switchPlan(date, date);
 }
 
-// 切换孩子：换到同一日期、这个孩子的计划（没有就新建一份空的）。
-async function switchUser(page, index) {
-  const u = page.data.users[Number(index)];
-  const date = page.data.plan && page.data.plan.plan_date;
-  if (!u || u.id === page.data.userId || !date) return;
-  // 记住上次用的孩子：首页「每日计划」入口直接进这个孩子的当日任务页
+// 切换孩子（全局广播触发）：activeChild.set 广播到这里，换到同一日期、
+// 这个孩子的任务页（空日期直接进空白页）。组件 switch 事件只负责 set，
+// 真正的换页统一走这里，保证任何入口切换行为一致。
+// 换孩子要连 uid / 头像 / 星星 / 目标一起换，走整页重建；先排空在飞的
+// 写队列，绝不把旧孩子的任务写到新孩子名下。
+async function onActiveChildChange(page, uid) {
+  if (!uid || uid === page.data.userId) return;
   try {
-    wx.setStorageSync("dp_last_child", u.id);
+    if (page._writeChain) await page._writeChain;
   } catch (_e) {
-    /* 存储失败不阻塞切换 */
+    /* 写队列失败不阻塞切换，落库错误已各自提示 */
   }
-  let plans = [];
-  try {
-    plans = await api.dp.plans(u.id);
-  } catch (_e) {
-    plans = [];
-  }
-  const target = (plans || []).filter((p) => p.plan_date === date)[0];
-  const name = u.name || "";
-  if (target) {
-    gotoPlan(target.id, name);
-    return;
-  }
-  const ok = await askConfirm(`「${name}」在 ${date} 还没有计划，新建一份？`);
-  if (!ok) return;
-  try {
-    const p = await api.dp.createPlan(u.id, date, "07:00");
-    gotoPlan(p.id, name);
-  } catch (e) {
-    wx.showToast({ title: (e && e.message) || "新建失败", icon: "none" });
-  }
+  const date = (page.data.plan && page.data.plan.plan_date) || logic.todayStr();
+  gotoPlan(date, "", uid);
 }
 
 // 换孩子要连 uid / 头像 / 星星 / 目标一起换，走整页重建。
 // 每条编辑在操作时已即时落库，这里无需兜底保存。
-function gotoPlan(planId, name) {
+function gotoPlan(date, name, uid) {
   wx.redirectTo({
-    url: `/pages/dp-editor/dp-editor?planId=${planId}&user=${encodeURIComponent(name || "")}`,
+    url: `/pages/dp-editor/dp-editor?planId=${date}&uid=${uid}&user=${encodeURIComponent(
+      name || ""
+    )}`,
   });
 }
 
-// 长按头像：就地展开/收起换头像面板
+// 点头像 / 长按头像：就地展开/收起换头像面板。
+// 两个事件可能连着来（longpress 之后 tap 也可能触发），400ms 内只认一次，避免开了又关。
 function toggleAvaPick(page) {
+  const now = Date.now();
+  if (page._avaPickAt && now - page._avaPickAt < 400) return;
+  page._avaPickAt = now;
   page.setData({ showAvaPick: !page.data.showAvaPick });
-}
-
-// 点头像：进「每日计划」管理页（切孩子/复制/礼物都在那）。编辑已即时落库，直接跳。
-function avaTap() {
-  wx.navigateTo({ url: "/pages/dp-select/dp-select" });
 }
 
 // 点星星药丸：直达礼物兑换页（带上当前孩子，兑换扣星回来 onShow 会重拉）
@@ -311,6 +276,7 @@ function openGifts(page) {
 
 // 换孩子头像：只 patch meta.avatar 一个字段。
 // 不再整份 meta 覆盖 —— 余额由账本函数独占写，旧快照覆盖会把积分冲掉。
+// 成功后让 child-chip 就地刷新（头像变更不走全局广播）。
 async function setChildAvatar(page, icon) {
   const uid = page.data.userId;
   if (!uid || !icon) return;
@@ -318,6 +284,8 @@ async function setChildAvatar(page, icon) {
   try {
     const meta = await api.dp.patchChildMeta(uid, { avatar: icon });
     page._meta = meta || page._meta;
+    const chip = page.selectComponent && page.selectComponent(".hd-chip");
+    if (chip && chip.sync) chip.sync();
   } catch (_e) {
     wx.showToast({ title: "头像没存上，稍后再试", icon: "none" });
   }
@@ -332,8 +300,7 @@ module.exports = {
   loadHeader,
   renderWeek,
   switchDay,
-  switchUser,
-  avaTap,
+  onActiveChildChange,
   openGifts,
   calAction,
   toggleAvaPick,

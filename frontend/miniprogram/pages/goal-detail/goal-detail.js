@@ -45,7 +45,7 @@ Page({
     claimed: false,
     manual: 0,
     durations: taskOps.DURATIONS,
-    subjects: ["语文", "数学", "英语"],
+    // 科目 chips（4 科，再点一次取消）随 subj 走，见 subjChips
     // 生命周期：完成 / 归档 / 移动到另一个父目标
     isDone: false,
     isArchived: false,
@@ -69,7 +69,9 @@ Page({
     showAddTask: false,
     taskDate: "",
     drafts: [taskOps.blankRow()],
-    subj: "语文",
+    // 科目是选填项：默认不选，统计时归「未分类」
+    subj: "",
+    subjChips: logic.subjectChips(""),
     // 批量排期：任务名默认用目标名，星期多选（value 对齐 getDay，0=周日）
     batchTitle: "",
     batchWeeks: [],
@@ -227,9 +229,11 @@ Page({
   },
 
   gotoTask(e) {
-    const planId = e.currentTarget.dataset.plan;
+    const planId = e.currentTarget.dataset.plan; // planId 即日期串
     if (!planId) return;
-    wx.navigateTo({ url: `/pages/dp-editor/dp-editor?planId=${planId}` });
+    wx.navigateTo({
+      url: `/pages/dp-editor/dp-editor?planId=${planId}&uid=${this.data.uid || ""}`,
+    });
   },
 
   // ---- 子目标 ----

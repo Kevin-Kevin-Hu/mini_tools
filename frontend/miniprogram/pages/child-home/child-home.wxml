@@ -1,14 +1,9 @@
 <view wx:if="{{loading}}" class="hint pad">加载中…</view>
 <view wx:elif="{{error}}" class="hint pad">{{error}}</view>
 <block wx:else>
-  <!-- 身份卡 -->
+  <!-- 身份卡：child-chip card 变体（头像+名称全局统一组件，点击别处切的孩子会跟着换） -->
   <view class="card profile">
-    <view class="avatar">{{avatar}}</view>
-    <view class="grow">
-      <view class="p-name">{{name}}</view>
-      <view class="p-sub" wx:if="{{streak > 0}}">🔥 连续打卡 {{streak}} 天</view>
-      <view class="p-sub" wx:else>今天开始，攒一个连续打卡吧</view>
-    </view>
+    <child-chip variant="card" subText="{{streakText}}" />
   </view>
 
   <!-- 三个统计卡 -->

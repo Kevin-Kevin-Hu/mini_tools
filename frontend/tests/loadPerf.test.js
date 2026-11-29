@@ -34,6 +34,9 @@ function makeDb(seed, calls) {
       order() {
         return chain;
       },
+      limit() {
+        return chain;
+      },
       single() {
         return chain;
       },
@@ -63,27 +66,37 @@ function makeDb(seed, calls) {
   return { from };
 }
 
-test("plan() 里查计划与查任务并行发出，不再串成两段往返", () => {
+test("plan() 单次直查 task_items，不再联 plans 表、不再两段往返", () => {
   const code = src("utils/api.js");
-  const start = code.indexOf("async plan(id) {");
+  const start = code.indexOf("async plan(childUserId, date) {");
   const end = code.indexOf("// 头部日期条 / 月历专用", start);
   assert.ok(start >= 0 && end > start, "plan 方法要存在");
   const body = code.slice(start, end);
-  assert.match(body, /Promise\.all\(/, "两个查询必须并行");
-  assert.ok(body.indexOf("dp.taskItems(id)") > body.indexOf("Promise.all"), "查任务要在并行块里");
+  assert.match(body, /dp\.taskItems\(childUserId, date\)/, "按 uid + 日期直查任务");
+  assert.ok(!body.includes('from("plans")'), "不再查 plans 表");
+  assert.ok(!body.includes("Promise.all"), "无联表就无需并行两段查询");
 });
 
-test("planDayFlags 只查 plan_date 与 status 两列，不拉任务正文", async () => {
+test("planDayFlags 只查 task_items 的 plan_date 与 status 两列，不拉任务正文", async () => {
   const calls = [];
   const db = makeDb(
     {
-      plans: [
-        { id: "p1", child_user_id: "c1", plan_date: "2026-11-18", first_start: "07:00", tasks: [] },
-        { id: "p2", child_user_id: "c1", plan_date: "2026-11-17", first_start: "07:00", tasks: [] },
-      ],
       task_items: [
-        { id: "t1", plan_id: "p1", status: "done", title: "机密标题", data: { events: [] } },
-        { id: "t2", plan_id: "p1", status: "pending", title: "另一条" },
+        {
+          id: "t1",
+          child_user_id: "c1",
+          plan_date: "2026-11-18",
+          status: "done",
+          title: "机密标题",
+          data: { events: [] },
+        },
+        {
+          id: "t2",
+          child_user_id: "c1",
+          plan_date: "2026-11-18",
+          status: "pending",
+          title: "另一条",
+        },
       ],
     },
     calls
@@ -98,14 +111,12 @@ test("planDayFlags 只查 plan_date 与 status 两列，不拉任务正文", asy
   const rows = await api.dp.planDayFlags("c1");
 
   assert.deepEqual(
-    calls.map((c) => c.cols),
-    ["id, plan_date", "plan_id, status"],
-    "头部只取这两列"
+    JSON.parse(JSON.stringify(calls.map((c) => c.cols))),
+    ["plan_date, status"],
+    "头部单表只取这两列"
   );
-  assert.deepEqual(
-    rows.map((r) => r.plan_date),
-    ["2026-11-18", "2026-11-17"]
-  );
+  assert.equal(calls.length, 1, "无 plans 联表，一次查询就够");
+  assert.deepEqual(JSON.parse(JSON.stringify(rows.map((r) => r.plan_date))), ["2026-11-18"]);
   assert.equal(rows[0].tasks.length, 2);
   assert.deepEqual(JSON.parse(JSON.stringify(rows[0].tasks)), [
     { status: "done" },
@@ -117,11 +128,10 @@ test("planDayFlags 只查 plan_date 与 status 两列，不拉任务正文", asy
 test("planDayFlags 只查传入的可见日期，不把孩子所有历史计划拉回来", async () => {
   const db = makeDb(
     {
-      plans: [
-        { id: "p1", child_user_id: "c1", plan_date: "2026-11-18" },
-        { id: "p2", child_user_id: "c1", plan_date: "2026-10-01" }, // 范围外
+      task_items: [
+        { id: "t1", child_user_id: "c1", plan_date: "2026-11-18", status: "pending" },
+        { id: "t2", child_user_id: "c1", plan_date: "2026-10-01", status: "pending" }, // 范围外
       ],
-      task_items: [],
     },
     []
   );
@@ -134,9 +144,9 @@ test("planDayFlags 只查传入的可见日期，不把孩子所有历史计划�
   });
   const rows = await api.dp.planDayFlags("c1", ["2026-11-18"]);
   assert.deepEqual(
-    rows.map((r) => r.plan_date),
+    JSON.parse(JSON.stringify(rows.map((r) => r.plan_date))),
     ["2026-11-18"],
-    "只返回可见日期，范围外的历史计划不返回"
+    "只返回可见日期，范围外的历史任务不返回"
   );
 });
 
@@ -145,7 +155,7 @@ test("头部走轻量查询，标记只按可见日期异步补齐，不阻塞�
   assert.match(code, /function visibleDates\(page\)/, "只算页面可见的日期");
   assert.match(code, /api\.dp\.planDayFlags\(uid, missing\)/, "只按缺失日期查询");
   assert.match(code, /known\[d\] = "pending"/, "pending 去重防重复请求");
-  // 换孩子（switchUser）本来就要全量拉那个孩子的计划，属预期；画圆点这条链路不许。
+  // 换孩子（onActiveChildChange）本来就要全量拉那个孩子的计划，属预期；画圆点这条链路不许。
   const beforeSwitchUser = code.slice(0, code.indexOf("// 切换孩子"));
   assert.ok(!beforeSwitchUser.includes("api.dp.plans("), "画圆点不许全量拉计划 + 任务正文");
   const lh = code.slice(
@@ -178,7 +188,7 @@ test("切天就地换计划，不重建整页、不重复落库", () => {
     "切天失败只 toast，不能设 error 把整页换成错误页"
   );
   assert.match(sp, /switching:\s*true/, "切天只开轻量的 switching 提示");
-  assert.match(sp, /api\.dp\.plan\(planId\)/, "只拉当天计划");
+  assert.match(sp, /api\.dp\.plan\(this\.data\.userId, planId\)/, "按 uid + 日期只拉当天任务");
   assert.ok(!sp.includes("loadCommon") && !sp.includes("loadStars"), "不重拉与日期无关的数据");
   assert.match(sp, /header\.renderWeek\(this\)/, "日期条本地重算");
   assert.match(sp, /header\.ensureFlags\(this\)/, "切天后异步补新日期的标记");
@@ -191,19 +201,23 @@ test("切天就地换计划，不重建整页、不重复落库", () => {
     "先排空再在 setData 里换 planId，否则串页"
   );
   assert.match(sp, /this\._tasksLoaded = false/, "切页期间关保存闸门");
-  // 换孩子仍走整页重建（uid 变了），但不兜底写
-  const su = head.slice(head.indexOf("async function switchUser"), head.indexOf("// 换孩子要连"));
+  // 换孩子仍走整页重建（uid 变了），但不兜底写；切换入口已统一到 activeChild
+  const su = head.slice(
+    head.indexOf("async function onActiveChildChange"),
+    head.indexOf("function gotoPlan")
+  );
   assert.match(su, /gotoPlan\(/, "换孩子仍重建");
   assert.ok(!su.includes("flushAll"), "换孩子不兜底写");
+  assert.match(su, /await page\._writeChain/, "换孩子先排空在飞的写队列");
 });
 
-test("planIdByDate 只按日期取今天的计划 id，不拉任务正文、不多一次往返", async () => {
+test("planIdByDate 只按日期探 task_items 有没有任务，不拉任务正文、不多一次往返", async () => {
   const calls = [];
   const db = makeDb(
     {
-      plans: [
-        { id: "p-today", child_user_id: "c1", plan_date: "2026-11-19", first_start: "07:00" },
-        { id: "p-old", child_user_id: "c1", plan_date: "2026-11-18", first_start: "07:00" },
+      task_items: [
+        { id: "t1", child_user_id: "c1", plan_date: "2026-11-19", tid: "x" },
+        { id: "t2", child_user_id: "c1", plan_date: "2026-11-18", tid: "y" },
       ],
     },
     calls
@@ -216,18 +230,18 @@ test("planIdByDate 只按日期取今天的计划 id，不拉任务正文、不�
     goalApi: () => ({}),
   });
   const row = await api.dp.planIdByDate("c1", "2026-11-19");
-  assert.equal(row.id, "p-today", "只返回指定日期那条");
+  assert.equal(row.id, "2026-11-19", "日期即计划 id");
   assert.deepEqual(
     calls.map((c) => c.table),
-    ["plans"],
-    "只查 plans，绝不连带查 task_items"
+    ["task_items"],
+    "只查 task_items，不再联 plans"
   );
   assert.deepEqual(
     calls.map((c) => c.cols),
-    ["id, plan_date"],
-    "只取两列"
+    ["plan_date"],
+    "只取一列"
   );
-  assert.equal(await api.dp.planIdByDate("c1", "2026-11-20"), null, "当天没计划返回 null");
+  assert.equal(await api.dp.planIdByDate("c1", "2026-11-20"), null, "当天没任务返回 null");
 });
 
 test("首页进每日计划复用登录态、只查当天计划 id，不再全量拉计划", () => {
@@ -238,8 +252,10 @@ test("首页进每日计划复用登录态、只查当天计划 id，不再全�
     /this\.data\.me \|\| \(await auth\.ensureLogin\(\)\)/,
     "优先复用 onShow 已算好的登录态，只有没算好时才兜底登录"
   );
-  assert.match(fn, /api\.dp\.planIdByDate\(/, "用轻量查询拿当天计划 id");
+  assert.match(fn, /planId=\$\{today\}/, "日期即计划 id，直接带日期跳转");
+  assert.match(fn, /uid=\$\{user\.id\}/, "带上孩子 uid，任务页按 uid + 日期查");
   assert.ok(!fn.includes("api.dp.plans("), "不再全量拉计划 + 任务正文");
+  assert.ok(!fn.includes("api.dp.createPlan("), "空日期无需建计划表");
 });
 
 test("临时性能诊断日志已从小程序代码清理干净", () => {

@@ -136,13 +136,14 @@ test("api.applyStarEvent：一次 rpc 传齐幂等键 / 完整任务 / delta，�
   assert.equal(res.balance, 11);
 });
 
-test("api.saveTasks 走 save_task_items；不再 update plans.tasks jsonb", async () => {
+test("api.saveTasks 走 save_task_items，按 uid + 日期定位（task_items 直挂日期）", async () => {
   const calls = [];
   const api = loadApi(calls);
-  await api.dp.saveTasks("p1", [T]);
+  await api.dp.saveTasks("c1", "2026-11-29", [T]);
   assert.equal(calls.length, 1);
   assert.equal(calls[0][0], "save_task_items");
-  assert.equal(calls[0][1].p_plan_id, "p1");
+  assert.equal(calls[0][1].p_child_id, "c1");
+  assert.equal(calls[0][1].p_plan_date, "2026-11-29");
   assert.ok(Array.isArray(calls[0][1].p_items));
   assert.equal(calls[0][1].p_items[0].tid, "t1");
 });

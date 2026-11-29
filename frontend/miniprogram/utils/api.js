@@ -5,11 +5,29 @@ const { checkNickname } = require("./nickname");
 const timing = require("./taskTiming");
 const store = require("./taskEventStore");
 const buildGoalApi = require("./goalApi");
+const buildFamilyGiftsApi = require("./familyGiftsApi");
 const { buildPostponeApi } = require("./taskPostpone");
 
 function fail(error) {
   if (!error) return null;
   return new Error(error.message || (error.code ? String(error.code) : "请求失败"));
+}
+
+// 常用任务模板与每日任务共用同一套编辑字段，落库时也只写这 9 列。
+// 0 是合法的星星数（任务不结算积分），所以不能用 || 给默认值。
+function commonTaskBody(b) {
+  const body = b || {};
+  return {
+    title: String(body.title || "").trim(),
+    detail: body.detail || "",
+    duration_min: Math.max(0, Number(body.duration_min) || 0),
+    rest_after_min: Math.max(0, Number(body.rest_after_min) || 0),
+    kind: body.kind || "task",
+    subject: body.subject || "",
+    icon: body.icon || "🌟",
+    reward: Math.max(0, Number(body.reward) || 0),
+    category: body.category || "学习",
+  };
 }
 
 // RPC 统一解包：数据库函数返回 jsonb / integer，SDK 返回 { data, error }。
@@ -203,8 +221,8 @@ const dp = {
     if (error) throw fail(error);
   },
   async deleteUser(id) {
-    // 连带删除该孩子用户下的计划
-    await cloud.database.from("plans").delete().eq("child_user_id", id);
+    // task_items 直挂 child_user_id（已无 plans 中间层）：先清任务，再删孩子
+    await cloud.database.from("task_items").delete().eq("child_user_id", id);
     const { error } = await cloud.database.from("child_users").delete().eq("id", id);
     if (error) throw fail(error);
   },
@@ -229,109 +247,85 @@ const dp = {
     delete patch.stars;
     return dp.patchChildMeta(id, patch);
   },
-  // 计划（归属某个孩子用户）
+  // 每日计划：task_items 直挂 child_user_id + plan_date，已无 plans 中间层。
+  // 页面里的 planId 就是日期串（YYYY-MM-DD），plan 对象在前端现造，不为它单独建表。
   async plans(childUserId) {
     const { data, error } = await cloud.database
-      .from("plans")
-      .select("*")
-      .eq("child_user_id", childUserId)
-      .order("plan_date", { ascending: false });
-    if (error) throw fail(error);
-    const rows = data || [];
-    if (!rows.length) return [];
-    const ids = rows.map((r) => r.id);
-    const { data: items, error: e2 } = await cloud.database
       .from("task_items")
       .select("*")
-      .in("plan_id", ids)
+      .eq("child_user_id", childUserId)
+      .order("plan_date", { ascending: false })
       .order("ord", { ascending: true });
-    if (e2) throw fail(e2);
-    const byPlan = {};
-    (items || []).forEach((r) => {
-      (byPlan[r.plan_id] = byPlan[r.plan_id] || []).push(rowToTask(r));
+    if (error) throw fail(error);
+    // 按日期分组：一个日期 = 一份「计划」（只有有任务的日期才算）
+    const byDate = {};
+    (data || []).forEach((r) => {
+      const d = r.plan_date || "";
+      (byDate[d] = byDate[d] || []).push(rowToTask(r));
     });
-    return rows.map((r) => ({ ...r, tasks: byPlan[r.id] || [] }));
+    return Object.keys(byDate).map((date) => ({
+      id: date,
+      plan_date: date,
+      child_user_id: childUserId,
+      tasks: byDate[date],
+    }));
   },
-  // 首页进每日计划专用：只查指定日期有没有计划、拿到 id。
-  // 只取 id/plan_date 两列，不拉 task_items 正文——plans() 为找「今天那条」
-  // 会把所有计划的任务整包拉回来，是进页面慢的一大块。
+  // 首页入口：日期就是计划 id，不需要查库建计划；有任务才有「计划」概念。
+  // 保留同名方法兼容调用点，返回统一形状（缺任务时返回 null 由调用方决定是否进编辑器）。
   async planIdByDate(childUserId, date) {
     const { data, error } = await cloud.database
-      .from("plans")
-      .select("id, plan_date")
+      .from("task_items")
+      .select("plan_date")
       .eq("child_user_id", childUserId)
-      .eq("plan_date", date);
+      .eq("plan_date", date)
+      .limit(1);
     if (error) throw fail(error);
-    return (data || [])[0] || null;
+    return (data || []).length ? { id: date, plan_date: date } : null;
   },
-  async taskItems(planId) {
+  async taskItems(childUserId, date) {
     const { data, error } = await cloud.database
       .from("task_items")
       .select("*")
-      .eq("plan_id", planId)
+      .eq("child_user_id", childUserId)
+      .eq("plan_date", date)
       .order("ord", { ascending: true });
     if (error) throw fail(error);
     return (data || []).map(rowToTask);
   },
-  async plan(id) {
-    // 两个查询都只依赖传入的 id，并行发出：切天加载的关键路径少一次串行往返。
-    const [res, tasks] = await Promise.all([
-      cloud.database.from("plans").select("*").eq("id", id).single(),
-      dp.taskItems(id),
-    ]);
-    const { data, error } = res;
-    if (error) throw fail(error);
-    const row = data;
-    return { plan: { ...row, user_id: row.child_user_id, tasks }, tasks };
+  // planId 即日期串；uid 必传（任务归属）。tasks 一次查出，plan 对象现造。
+  async plan(childUserId, date) {
+    const tasks = await dp.taskItems(childUserId, date);
+    return {
+      plan: { id: date, user_id: childUserId, plan_date: date, tasks },
+      tasks,
+    };
   },
 
   // 头部日期条 / 月历专用：只需要「哪天有计划、是否全完成」。
-  // dates 传当前页面真正可见的日期（日期条 + 月历格子），只查这些天；
-  // 不传则兼容旧行为（全量）。只取 plan_date 与 status 两列，不拉任务正文。
-  // 返回结构与 plans() 对齐（每项带 tasks:[{status}]），decorateDay/monthCells 可直接用。
+  // task_items 直挂日期后，一次查询就够：只取 plan_date / status 两列，不拉任务正文。
+  // dates 传当前页面可见的日期；不传则全量。返回结构与 decorateDay/monthCells 对齐。
   async planDayFlags(childUserId, dates) {
     let query = cloud.database
-      .from("plans")
-      .select("id, plan_date")
+      .from("task_items")
+      .select("plan_date, status")
       .eq("child_user_id", childUserId);
     if (Array.isArray(dates) && dates.length) query = query.in("plan_date", dates);
     const { data, error } = await query;
     if (error) throw fail(error);
-    const rows = data || [];
-    if (!rows.length) return [];
-    const { data: items, error: e2 } = await cloud.database
-      .from("task_items")
-      .select("plan_id, status")
-      .in(
-        "plan_id",
-        rows.map((r) => r.id)
-      );
-    if (e2) throw fail(e2);
-    const byPlan = {};
-    (items || []).forEach((r) => {
-      (byPlan[r.plan_id] = byPlan[r.plan_id] || []).push({ status: r.status });
+    const byDate = {};
+    (data || []).forEach((r) => {
+      const d = r.plan_date || "";
+      (byDate[d] = byDate[d] || []).push({ status: r.status });
     });
-    return rows.map((r) => ({ ...r, tasks: byPlan[r.id] || [] }));
+    return Object.keys(byDate).map((date) => ({ id: date, plan_date: date, tasks: byDate[date] }));
   },
-  async createPlan(childUserId, planDate, firstStart) {
-    const { data, error } = await cloud.database
-      .from("plans")
-      .insert({
-        child_user_id: childUserId,
-        plan_date: planDate,
-        first_start: firstStart || "07:00",
-        day_label: "",
-        tasks: [],
-      })
-      .select();
-    if (error) throw fail(error);
-    return { id: data[0].id };
+  // 空「计划」不再需要落库：日期即 id。保留同名方法给调用点，返回统一形状。
+  async createPlan(childUserId, planDate) {
+    return { id: planDate, plan_date: planDate };
   },
-  async copyPlan(id, planDate) {
-    const { data, error } = await cloud.database.from("plans").select("*").eq("id", id).single();
-    if (error) throw fail(error);
-    const src = data;
-    const srcTasks = await dp.taskItems(id);
+  // 复制某天的任务到目标日：读源任务 → 换 tid / 清计时 / 清 goal_id → 整批 upsert。
+  async copyPlan(childUserId, fromDate, planDate) {
+    const srcTasks = await dp.taskItems(childUserId, fromDate);
     // 复制的是「任务定义」，不是计时记录：新的一天全部回到待开始，
     // 清空起止时间/事件、重新生成 tid（否则新旧两天的计时挂同一条事件链）。
     // goal_id 必须清空：目标进度按「完成数 ÷ 分母」算，把同一目标的任务
@@ -343,53 +337,36 @@ const dp = {
       ...timing.freshFields(),
       done: 0,
     }));
-    const { data: inserted, error: e2 } = await cloud.database
-      .from("plans")
-      .insert({
-        child_user_id: src.child_user_id,
-        plan_date: planDate,
-        first_start: src.first_start,
-        day_label: src.day_label || "",
-        tasks: [],
-      })
-      .select();
-    if (e2) throw fail(e2);
-    await dp.saveTasks(inserted[0].id, tasks);
+    await dp.saveTasks(childUserId, planDate, tasks);
   },
-  async deletePlan(id) {
-    // task_items 有 ON DELETE CASCADE，任务行随之删除
-    const { error } = await cloud.database.from("plans").delete().eq("id", id);
-    if (error) throw fail(error);
+  async deletePlan(childUserId, planDate) {
+    return rpc("delete_day_tasks", { p_child_id: childUserId, p_plan_date: planDate });
   },
-  async updatePlan(id, patch) {
-    const { error } = await cloud.database.from("plans").update(patch).eq("id", id);
-    if (error) throw fail(error);
-  },
-  // 整批保存（增删 / 拖动 / 普通编辑）：一个事务内按 tid upsert 单行，
-  // 不再整体覆盖 plans.tasks jsonb 数组。
+  // 整批保存（增删 / 拖动 / 普通编辑）：一个事务内按 tid upsert 单行。
   // 批量 upsert：只写传入的任务，绝不删除任何行。传空数组 = 什么都不做。
-  async saveTasks(id, tasks) {
+  async saveTasks(childUserId, date, tasks) {
     return rpc("save_task_items", {
-      p_plan_id: id,
+      p_child_id: childUserId,
+      p_plan_date: date,
       p_items: (tasks || []).map(toDbTask),
     });
   },
   // 单条即时保存：每次编辑动作落一条。内部仍是同一 upsert 函数，传单元素数组。
   // 这样没有「攒一堆最后整批写」的窗口，也就不需要 flushAll 兜底。
-  async saveTask(id, task) {
+  async saveTask(childUserId, date, task) {
     if (!task) return 0;
-    return this.saveTasks(id, [task]);
+    return this.saveTasks(childUserId, date, [task]);
   },
   // 删除单条任务：唯一会删 task_items 的入口。删任务不撤星（积分账本 append-only）。
-  async deleteTask(planId, tid) {
-    return rpc("delete_task_item", { p_plan_id: planId, p_tid: tid });
+  async deleteTask(childUserId, date, tid) {
+    return rpc("delete_task_item", { p_child_id: childUserId, p_plan_date: date, p_tid: tid });
   },
   // 状态转换 / 补录 / 改奖励：任务行 + 积分流水 + 余额，一次请求一个事务。
   async applyStarEvent(a) {
     return rpc("apply_star_event", {
       p_event_id: a.eventId,
       p_child_id: a.childId,
-      p_plan_id: a.planId,
+      p_plan_date: a.planId,
       p_tid: a.tid,
       p_task: toDbTask(a.task),
       p_delta: a.delta || 0,
@@ -419,19 +396,16 @@ const dp = {
   async createCommon(body) {
     const { data, error } = await cloud.database
       .from("common_tasks")
-      .insert({
-        title: body.title,
-        detail: body.detail || "",
-        duration_min: body.duration_min || 30,
-        rest_after_min: body.rest_after_min || 0,
-        kind: body.kind || "task",
-      })
+      .insert(commonTaskBody(body))
       .select();
     if (error) throw fail(error);
     return data[0];
   },
   async updateCommon(id, body) {
-    const { error } = await cloud.database.from("common_tasks").update(body).eq("id", id);
+    const { error } = await cloud.database
+      .from("common_tasks")
+      .update(commonTaskBody(body))
+      .eq("id", id);
     if (error) throw fail(error);
   },
   async deleteCommon(id) {
@@ -443,8 +417,10 @@ const dp = {
 // 目标树的数据访问单独成文件（goalApi.js）：api.js 已接近 500 行上限。
 // 挂回同一个 dp 命名空间，页面仍然只用 api.dp.xxx 一个入口。
 Object.assign(dp, buildGoalApi({ cloud, fail, rowToTask, dp }));
+// 家庭礼物清单：family_gifts 独立成文件，挂 dp.familyGifts 供礼物页直接调用。
+dp.familyGifts = buildFamilyGiftsApi({ cloud, fail });
 // 任务延后1天：只改 task_items.plan_id，同 goalApi 挂回 dp 命名空间。
-Object.assign(dp, buildPostponeApi({ cloud, fail, dp }));
+Object.assign(dp, buildPostponeApi({ cloud, fail }));
 
 // ---------- experiments（等量代换记录） ----------
 async function addExperiment(toolId, params, result, correct) {

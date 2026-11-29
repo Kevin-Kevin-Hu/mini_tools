@@ -4,9 +4,8 @@
   <!-- 顶部：当前孩子 + 总体进度 -->
   <view class="hero">
     <view class="hero-row">
-      <picker class="pick" mode="selector" range="{{users}}" range-key="name" bindchange="onPickUser">
-        <view class="chip">👤 {{curUserName || '选择孩子'}} ▾</view>
-      </picker>
+      <!-- 头像+名称统一组件：点击进孩子主页，▾ 切孩子（全局广播） -->
+      <child-chip bind:switch="onChildSwitch" />
       <view class="grow"></view>
       <view class="act primary" hover-class="act-hover" bind:tap="toggleNew">{{showNew ? '收起' : '＋ 新目标'}}</view>
     </view>

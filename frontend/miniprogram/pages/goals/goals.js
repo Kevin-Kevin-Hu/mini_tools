@@ -2,6 +2,7 @@
 // 进度全部由 utils/goalTree.js 现算（不落库），页面只负责取数与渲染。
 const api = require("../../utils/api");
 const auth = require("../../utils/auth");
+const activeChild = require("../../utils/activeChild");
 const logic = require("../../utils/dailyPlanLogic");
 const tree = require("../../utils/goalTree");
 const goalCount = require("../../utils/goalCount");
@@ -43,7 +44,16 @@ Page({
   onLoad() {
     this._folded = {};
     this._saving = false;
+    // 全局当前孩子：child-chip 切换后广播到这里，就地重载目标列表
+    this._offChild = activeChild.subscribe((uid) => this.onChildChanged(uid));
     this.setData({ today: logic.todayStr(), newDate: logic.todayStr() });
+  },
+
+  onUnload() {
+    if (this._offChild) {
+      this._offChild();
+      this._offChild = null;
+    }
   },
 
   // 从详情页返回要刷新（那边改了标题 / 权重 / 任务）
@@ -63,9 +73,8 @@ Page({
         this.setData({ loading: false, users: [], hasUser: false });
         return;
       }
-      const last = wx.getStorageSync("dp_last_child");
-      const hit = users.filter((u) => u.id === last)[0];
-      const uid = hit ? hit.id : users[0].id;
+      // 全局当前孩子（失效自动回退第一个），与任务页 / 礼物页保持同一个
+      const uid = activeChild.pick(users);
       const u = users.filter((x) => x.id === uid)[0];
       this.setData({ users, curUserId: uid, curUserName: u ? u.name : "", hasUser: true });
       await Promise.all([this.load(uid), goMedal.prepare(this)]);
@@ -97,14 +106,19 @@ Page({
     });
   },
 
-  // 切换孩子：与每日计划共用 dp_last_child，两个模块保持同一个「当前孩子」
-  async onPickUser(e) {
-    const u = this.data.users[Number(e.detail.value)];
-    if (!u) return;
-    wx.setStorageSync("dp_last_child", u.id);
-    this.setData({ curUserId: u.id, curUserName: u.name, loading: true, roots: [] });
+  // child-chip 的切换事件：只写全局，重载由广播回调统一处理
+  onChildSwitch(e) {
+    if (e && e.detail && e.detail.uid) activeChild.set(e.detail.uid);
+  },
+
+  // 全局广播回调：切到新孩子就重载目标列表（自己 set 的广播会因 uid
+  // 相同在这里被拦下，不会双重加载）
+  async onChildChanged(uid) {
+    if (!uid || uid === this.data.curUserId) return;
+    const u = (this.data.users || []).filter((x) => x.id === uid)[0];
+    this.setData({ curUserId: uid, curUserName: u ? u.name : "", loading: true, roots: [] });
     try {
-      await this.load(u.id);
+      await this.load(uid);
     } catch (err) {
       this.setData({ loading: false, error: err.message });
     }

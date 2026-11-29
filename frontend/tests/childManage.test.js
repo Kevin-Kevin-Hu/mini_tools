@@ -1,7 +1,7 @@
 // 孩子账户管理迁移守卫（2026-11-21）：
 //   孩子的新建/改名/删除从「每日计划」页整体迁到「我的」→「孩子账户」。
 //   ① mine 页 3 个操作调用正确的 API、删除有二次确认、删后刷新列表
-//   ② dp-select 不再有孩子增删改入口，只保留切换 + 引导去我的
+//   ② dp-select 页面已整体删除（切孩子/复制/礼物/建计划都在任务页）
 //   ③ goals / index 的「去建孩子」入口改指「我的」（tabBar 页用 switchTab）
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -160,16 +160,17 @@ test("mine.deleteChild：取消二次确认不删；确认后删并清理 last_c
   );
 });
 
-// ---- ② dp-select 只剩切换 + 引导 ----
-test("dp-select.wxml：孩子增删改已移除，改为「管理孩子」引导去我的", () => {
-  const wxml = src("pages/dp-select/dp-select.wxml");
-  assert.ok(wxml.includes('bind:tap="gotoMine"'), "有去我的入口");
-  assert.ok(!wxml.includes('bind:tap="addUser"'));
-  assert.ok(!wxml.includes('bind:tap="renameUser"'));
-  assert.ok(!wxml.includes('bind:tap="deleteUser"'));
-  assert.ok(wxml.includes("孩子账户"), "引导文案指向孩子账户");
-  const js = src("pages/dp-select/dp-select.js");
-  assert.ok(js.includes('switchTab({ url: "/pages/mine/mine" })'), "tabBar 页用 switchTab");
+// ---- ② dp-select 已删除：入口与路由都不能再指向它 ----
+test("dp-select 页面已移除，点头像改为就地换头像", () => {
+  assert.equal(fs.existsSync(path.join(ROOT, "pages/dp-select")), false, "dp-select 目录应已删除");
+  assert.ok(!src("app.json").includes("dp-select"), "app.json 不再注册该页");
+  const head = src("pages/dp-editor/dpHeader.js");
+  assert.ok(!head.includes("dp-select"), "点头像不再跳选择页");
+  assert.ok(head.includes("toggleAvaPick"), "头像动作改为就地面板");
+  const idx = src("pages/index/index.js");
+  assert.ok(!idx.includes("dp-select"), "首页异常兜底不再跳选择页");
+  const ed = src("pages/dp-editor/dp-editor.js");
+  assert.ok(ed.includes("header.toggleAvaPick(this)"), "onAvaTap 走就地面板");
 });
 
 // ---- ③ goals / index 入口改指我的 ----

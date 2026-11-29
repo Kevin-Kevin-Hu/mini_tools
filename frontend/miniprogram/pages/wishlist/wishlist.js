@@ -1,6 +1,7 @@
 // 我的心愿单：想要的礼物 + 已兑换的礼物合并展示（按日期+礼物去重，已得到优先）。
 // 数据来源仍是 child_users.meta 的 wishes / redeemed，合并逻辑在 utils/wishlist.js。
 const api = require("../../utils/api");
+const activeChild = require("../../utils/activeChild");
 const wl = require("../../utils/wishlist");
 
 Page({
@@ -19,19 +20,33 @@ Page({
   },
 
   onLoad(query) {
-    this.setData({
-      childUserId: query.childUserId || "",
-      childName: decodeURIComponent(query.childName || ""),
-    });
+    // 显式带 childUserId 的入口 = 切换全局当前孩子；没带就读全局
+    if (query && query.childUserId) {
+      activeChild.set(decodeURIComponent(query.childUserId));
+    }
+    // 别处切了孩子就重载（自己入口 set 先于订阅，不会广播到自己）
+    this._offChild = activeChild.subscribe(() => this.load());
+  },
+
+  onUnload() {
+    if (this._offChild) {
+      this._offChild();
+      this._offChild = null;
+    }
   },
 
   // 从礼物商店加完「想要」返回、或兑换后返回，都重新拉一次 meta
   onShow() {
-    if (this.data.childUserId) this.load();
+    this.load();
   },
 
   async load() {
     try {
+      // 全局当前孩子（失效自动回退第一个）；childName 只用于顶部文案
+      const users = (await api.dp.users()) || [];
+      const uid = users.length ? activeChild.pick(users) : this.data.childUserId;
+      const u = users.filter((x) => x.id === uid)[0];
+      this.setData({ childUserId: uid, childName: u ? u.name || "" : "" });
       const meta = await api.dp.getChildMeta(this.data.childUserId);
       this._meta = meta || {};
       this._items = wl.mergeWishlist(this._meta.wishes, this._meta.redeemed);

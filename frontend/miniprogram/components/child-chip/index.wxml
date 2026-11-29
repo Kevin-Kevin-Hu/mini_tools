@@ -1,0 +1,21 @@
+<!-- 统一「当前孩子」头像 + 名字：bar=顶栏紧凑 / card=身份卡，样式共用一套变量 -->
+<view class="chip chip--{{variant}}" bind:tap="onTap">
+  <view class="ava" bind:longpress="onAvaLongpress">{{avatar}}</view>
+  <view class="info">
+    <view class="name-row">
+      <text class="name">{{name || '宝贝'}}</text>
+      <picker
+        wx:if="{{multi}}"
+        class="pick"
+        mode="selector"
+        range="{{users}}"
+        range-key="name"
+        bindchange="onPick"
+        catch:tap="noop"
+      >
+        <text class="caret">▾</text>
+      </picker>
+    </view>
+    <view wx:if="{{subText}}" class="sub">{{subText}}</view>
+  </view>
+</view>

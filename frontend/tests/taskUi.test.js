@@ -89,7 +89,6 @@ const DELETE_SITES = [
   ["pages/gifts/gifts.js", "async removeGift("],
   ["pages/wishlist/wishlist.js", "async onRemoveWant("],
   ["pages/mine/mine.js", "async deleteChild("],
-  ["pages/dp-select/dp-select.js", "async deletePlan("],
   ["pages/goals/goals.js", "async deleteGoal("],
   ["pages/goal-detail/goal-detail.js", "async deleteGoal("],
   ["pages/goal-detail/gdChildren.js", "async function removeChild("],

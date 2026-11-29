@@ -89,7 +89,7 @@ CI（`.github/workflows/ci.yml`）在 push / PR 时对前端（lint+format+test+
   **不是** `auth.users.id`——两者不是一回事，写数据/改绑时别搞混。
 - 改完小程序代码要用**微信开发者工具重新编译**才生效；真机验证需用户操作，代理无法代替。
 - **微信 `<button>` 在 flex 容器里会被默认 `margin-left/right:auto` 撑成整宽并换行**（表现为「上下堆叠、每个占满一行」）。
-  多个操作要并排时：优先用 `<view class="act">` 自绘操作块（`dp-select`/`dp-editor` 已采用），
+  多个操作要并排时：优先用 `<view class="act">` 自绘操作块（`dp-editor` 已采用），
   或给 `.btn` 显式加 `margin-left:0; margin-right:0; flex:0 0 auto; width:auto`（`app.wxss` 已加）。
   改完布局用 Chrome 无头渲染量一遍（`scrollWidth vs clientWidth` 判溢出、比较子元素 `top` 判是否同行）。
 - **WXML 改完必须跑标签配对检查**（尤其是删/合并包裹层，肉眼极难发现多一个 `</view>`）：

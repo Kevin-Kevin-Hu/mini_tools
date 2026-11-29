@@ -81,11 +81,12 @@ async function removeWithConfirm(page, e) {
   if (!ok) return false;
   // 整批保存已改成纯 upsert（不再替我们删行），删除必须显式点对 tid 调 RPC。
   // 库里没删成就不动内存，避免界面和云端不一致。
-  const planId = page.data.planId;
-  if (planId && t && t.tid) {
+  const uid = page.data.userId;
+  const date = page.data.planId;
+  if (uid && date && t && t.tid) {
     let deleted = false;
     await page.enqueueWrite(async () => {
-      await api.dp.deleteTask(planId, t.tid);
+      await api.dp.deleteTask(uid, date, t.tid);
       deleted = true;
     });
     if (!deleted) return false;

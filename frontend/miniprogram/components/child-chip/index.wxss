@@ -1,0 +1,80 @@
+/* child-chip：bar / card 两种变体共用同一套变量，改一处全局生效 */
+.chip {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.ava {
+  flex: 0 0 auto;
+  width: 64rpx;
+  height: 64rpx;
+  border-radius: 50%;
+  background: #eef3fe;
+  color: #2f6fed;
+  font-size: 34rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.info {
+  margin-left: 16rpx;
+  min-width: 0;
+}
+
+.name-row {
+  display: flex;
+  align-items: center;
+}
+
+.name {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: #1f2430;
+  max-width: 220rpx;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pick {
+  flex: 0 0 auto;
+  margin-left: 6rpx;
+}
+
+.caret {
+  font-size: 24rpx;
+  color: #7a8499;
+  padding: 6rpx;
+}
+
+.sub {
+  margin-top: 4rpx;
+  font-size: 24rpx;
+  color: #7a8499;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* card 变体：孩子主页身份卡的放大版 */
+.chip--card .ava {
+  width: 112rpx;
+  height: 112rpx;
+  font-size: 56rpx;
+}
+
+.chip--card .name {
+  font-size: 38rpx;
+  max-width: 360rpx;
+}
+
+.chip--card .info {
+  margin-left: 24rpx;
+}
+
+.chip--card .sub {
+  font-size: 26rpx;
+}

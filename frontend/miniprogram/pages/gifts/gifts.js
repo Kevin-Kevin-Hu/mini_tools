@@ -1,8 +1,10 @@
 // 礼物商店：双列礼物卡可「兑换」、可点「想要」进心愿单；家长可「＋礼物」自定义。
-// 礼物列表存在 child_users.meta.gifts：每个孩子第一次进来时用默认礼物种子写一次，
-// 之后全是数据，任何一条都能真删。meta 写入一律走 patch_child_meta（顶层合并，
-// 禁止改 stars）；星星余额由 star_ledger 账本函数独占写，见 utils/gifts.js。
+// 礼物清单是家庭共享的 family_gifts（api.dp.familyGifts），不再写 child_users.meta.gifts。
+// 心愿 wishes / 兑换 redeemed 仍归孩子，写 meta 走 patch_child_meta（禁止改 stars）；
+// 星星余额由 star_ledger 账本函数独占写，见 utils/starLedger.js。
 const api = require("../../utils/api");
+const auth = require("../../utils/auth");
+const activeChild = require("../../utils/activeChild");
 const catalog = require("../../utils/gifts");
 const wl = require("../../utils/wishlist");
 const ledger = require("../../utils/starLedger");
@@ -40,7 +42,7 @@ Page({
     childUserId: "",
     childName: "",
     stars: 0,
-    gifts: [], // 全部来自 meta.gifts，每项带 wanted 标记
+    gifts: [], // 全部来自 family_gifts，每项带 wanted 标记
     wishCount: 0,
     gotCount: 0,
     giftEmojis: GIFT_EMOJIS,
@@ -54,31 +56,57 @@ Page({
   },
 
   onLoad(query) {
-    this.setData({
-      childUserId: query.childUserId || "",
-      childName: decodeURIComponent(query.childName || ""),
-    });
+    // 显式带 childUserId 的入口 = 切换全局当前孩子；没带就读全局
+    if (query && query.childUserId) {
+      activeChild.set(decodeURIComponent(query.childUserId));
+    }
+    // 别处切了孩子就重载（自己入口 set 先于订阅，不会广播到自己）
+    this._offChild = activeChild.subscribe(() => this.load());
+  },
+
+  onUnload() {
+    if (this._offChild) {
+      this._offChild();
+      this._offChild = null;
+    }
   },
 
   // 从心愿单返回时同步星星、想要数、已得到数
   onShow() {
-    if (this.data.childUserId) this.load();
+    this.load();
   },
 
   async load() {
     try {
-      let meta = (await api.dp.getChildMeta(this.data.childUserId)) || {};
-      // 老数据首次进礼物页：把默认礼物 + 旧 customGifts 一次性写进 meta.gifts。
-      // 这一步只是往已有的 meta jsonb 里写数据，不建表、不改数据库结构。
-      if (!catalog.hasGiftList(meta)) {
-        meta = catalog.seedGifts(meta);
+      const me = await auth.ensureLogin();
+      // 未加入家庭的账号用 owner_id 当 family_code（个人家庭），行为与以前一致
+      const familyCode = (me.family && me.family.code) || me.user.id;
+      this._familyCode = familyCode;
+      // 全局当前孩子（失效自动回退第一个），头部 child-chip 与数据保持一致
+      const users = (await api.dp.users()) || [];
+      const uid = users.length ? activeChild.pick(users) : this.data.childUserId;
+      const u = users.filter((x) => x.id === uid)[0];
+      this.setData({ childUserId: uid, childName: u ? u.name || "" : "" });
+      const [meta, rows] = await Promise.all([
+        api.dp.getChildMeta(this.data.childUserId),
+        api.dp.familyGifts.list(familyCode),
+      ]);
+      this._meta = meta || {};
+      let gifts = rows;
+      // 空列表有两种可能：新家庭还没种子，或家长主动删光了。
+      // 用 meta.familyGiftsSeeded 区分——空但已初始化就保持空，不补默认礼物。
+      if (!gifts.length && this._meta.familyGiftsSeeded !== familyCode) {
+        gifts = catalog.initialGifts();
         try {
-          await api.dp.patchChildMeta(this.data.childUserId, { gifts: meta.gifts });
+          await api.dp.familyGifts.seed(familyCode, gifts);
+          await api.dp.patchChildMeta(this.data.childUserId, {
+            familyGiftsSeeded: familyCode,
+          });
         } catch (_e) {
           // 写入失败不挡页面：本次先用种子展示，下次进入会重试落库
         }
       }
-      this._meta = meta;
+      this._gifts = gifts;
       this.setData({
         stars: Number(this._meta.stars) || 0,
         wishCount: (this._meta.wishes || []).length,
@@ -92,9 +120,9 @@ Page({
     }
   },
 
-  // 列表完全由 meta.gifts 驱动；wanted 用于「想要 / 已想要」
+  // 列表完全由 family_gifts 驱动；wanted 用于「想要 / 已想要」
   buildList() {
-    this.setData({ gifts: catalog.buildGiftList(this._meta) });
+    this.setData({ gifts: catalog.buildGiftList(this._gifts, this._meta.wishes) });
   },
 
   wishlistUrl() {
@@ -209,15 +237,14 @@ Page({
       })
     );
     if (!ok) return;
-    const oldMeta = this._meta || {};
-    const meta = catalog.deleteGift(oldMeta, id);
-    this._meta = meta;
+    const oldList = this._gifts || [];
+    this._gifts = catalog.deleteGift(oldList, id);
     try {
-      await api.dp.patchChildMeta(this.data.childUserId, { gifts: meta.gifts });
+      await api.dp.familyGifts.remove(this._familyCode, id);
       this.buildList();
       wx.showToast({ title: "已删除", icon: "success" });
     } catch (_e) {
-      this._meta = oldMeta; // 落库失败就回滚本地快照，避免与云端不一致
+      this._gifts = oldList; // 落库失败就回滚本地快照，避免与云端不一致
       wx.showToast({ title: "删除失败", icon: "none" });
     }
   },
@@ -285,18 +312,25 @@ Page({
       cost,
       icon: this.data.formIcon,
     };
-    const oldMeta = this._meta || {};
-    const meta = editing
-      ? catalog.updateGift(oldMeta, this._formEditId, item)
-      : catalog.addGift(oldMeta, item);
-    this._meta = meta;
+    const oldList = this._gifts || [];
+    const ord = editing ? item.ord : oldList.length;
+    this._gifts = editing
+      ? catalog.updateGift(oldList, this._formEditId, item)
+      : catalog.addGift(oldList, Object.assign({}, item, { ord }));
     try {
-      await api.dp.patchChildMeta(this.data.childUserId, { gifts: meta.gifts });
+      if (editing) {
+        await api.dp.familyGifts.update(this._familyCode, this._formEditId, item);
+      } else {
+        await api.dp.familyGifts.add(
+          this._familyCode,
+          Object.assign({}, item, { ord })
+        );
+      }
       this.setData({ formOpen: false, formEmojiOpen: false });
       this.buildList();
       wx.showToast({ title: editing ? "已保存修改" : "已添加礼物", icon: "success" });
     } catch (_e) {
-      this._meta = oldMeta;
+      this._gifts = oldList;
       wx.showToast({ title: editing ? "保存失败" : "添加失败", icon: "none" });
     }
   },

@@ -1,4 +1,6 @@
 {
-  "usingComponents": {},
+  "usingComponents": {
+    "child-chip": "../../components/child-chip/index"
+  },
   "navigationBarTitleText": "礼物兑换"
 }

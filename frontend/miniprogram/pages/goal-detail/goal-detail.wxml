@@ -163,15 +163,15 @@
         <picker mode="date" value="{{taskDate}}" bindchange="onTaskDate">
           <view class="inp mini">📅 {{taskDate}}</view>
         </picker>
-        <view class="f-lbl">科目</view>
+        <view class="f-lbl">科目（选填）</view>
         <view class="chips">
           <view
-            wx:for="{{subjects}}"
-            wx:key="*this"
-            class="s-chip {{subj === item ? 'on' : ''}}"
-            data-s="{{item}}"
+            wx:for="{{subjChips}}"
+            wx:key="v"
+            class="s-chip {{item.on ? 'on' : ''}}"
+            data-s="{{item.v}}"
             catch:tap="pickSubj"
-          >{{item}}</view>
+          >{{item.label}}</view>
         </view>
       </view>
 

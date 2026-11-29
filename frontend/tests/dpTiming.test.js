@@ -172,10 +172,12 @@ test("refresh：视图字段与统计卡（预计 / 实际双口径）", () => {
   assert.equal(p.data.view[0].timeLineText, "08:00 开始", "进行中展示开始时间");
   assert.equal(p.data.view[1].isDone, true);
   assert.ok(p.data.view[1].timeLineText.includes("结束"), "完成后展示结束时间");
-  assert.equal(p.data.subjectStatsList.length, 3, "语数英三列固定展示");
+  assert.equal(p.data.subjectStatsList.length, 4, "语数英运动四列固定展示");
   assert.equal(p.data.subjectStatsList[0].est, 30, "语文预计 30");
   assert.equal(p.data.subjectStatsList[1].est, 30, "数学预计 30");
   assert.equal(p.data.subjectStatsList[2].est, 0, "英语无任务为 0");
+  assert.equal(p.data.subjectStatsList[3].label, "运动", "新增运动列");
+  assert.equal(p.data.subjectStatsList[3].est, 0);
   assert.equal(p.data.subjectStatsList[1].actual, 0, "未计时的完成不计实际用时");
   assert.equal(p._plansByDate["2026-11-14"].tasks.length, 2, "日期条缓存同步");
 });
@@ -324,7 +326,11 @@ test("页面守卫：没有 flushAll 兜底，未确认的新建草稿取消即�
     "必须是即时单条 / 定序落库"
   );
   const wxml = fs.readFileSync(path.join(ROOT, "pages/dp-editor/dp-editor.wxml"), "utf8");
-  assert.equal((wxml.match(/wx:if="\{\{!sheetIsNew\}\}"/g) || []).length, 2);
+  // 计时区与任务操作区只在「已存在的当天任务」显示；常用任务模板同样要隐藏
+  assert.equal(
+    (wxml.match(/wx:if="\{\{!sheetIsNew && sheetMode !== 'common'\}\}"/g) || []).length,
+    2
+  );
   assert.ok(wxml.includes("任务名称（必填）"));
 });
 

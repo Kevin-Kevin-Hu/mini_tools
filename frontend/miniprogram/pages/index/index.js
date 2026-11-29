@@ -1,6 +1,7 @@
 // 入口/工具页：登录门槛 —— 未登录静默登录，未加入家庭引导去「我的」
 const auth = require("../../utils/auth");
 const api = require("../../utils/api");
+const activeChild = require("../../utils/activeChild");
 const logic = require("../../utils/dailyPlanLogic");
 
 Page({
@@ -44,23 +45,20 @@ Page({
         wx.showToast({ title: "先去「我的」建一个孩子", icon: "none" });
         return wx.switchTab({ url: "/pages/mine/mine" });
       }
-      const lastId = wx.getStorageSync("dp_last_child");
-      user = users.filter((u) => u.id === lastId)[0] || users[0];
+      // 全局当前孩子（别处切过就用那个；失效自动回退第一个）
+      const uid = activeChild.pick(users);
+      user = users.filter((u) => u.id === uid)[0] || users[0];
       const today = logic.todayStr();
-      // 只查今天有没有计划、拿到 id。原来用 plans() 会把该孩子所有计划的
-      // 任务正文（title/data/events）整包拉回来，只为找一条今天的，纯浪费一次往返。
-      let plan = await api.dp.planIdByDate(user.id, today);
-      if (!plan) {
-        const r = await api.dp.createPlan(user.id, today, "07:00");
-        plan = { id: r.id };
-      }
-      wx.setStorageSync("dp_last_child", user.id);
+      // planId 就是日期串，空日期无需建计划（task_items 直挂日期，没任务就是空页）。
+      activeChild.set(user.id);
       wx.navigateTo({
-        url: `/pages/dp-editor/dp-editor?planId=${plan.id}&user=${encodeURIComponent(user.name || "")}`,
+        url: `/pages/dp-editor/dp-editor?planId=${today}&uid=${user.id}&user=${encodeURIComponent(
+          user.name || ""
+        )}`,
       });
     } catch (_e) {
-      // 登录/网络等问题：走老路径进选择页，让用户手动选
-      wx.navigateTo({ url: "/pages/dp-select/dp-select" });
+      // 登录/网络等问题：选择页已移除，直接提示重试（用户可再点入口）
+      wx.showToast({ title: "加载失败，请重试", icon: "none" });
     }
   },
   goGoals() {

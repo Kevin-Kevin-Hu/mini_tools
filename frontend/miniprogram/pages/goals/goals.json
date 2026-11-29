@@ -1,3 +1,6 @@
 {
-  "navigationBarTitleText": "目标"
+  "navigationBarTitleText": "目标",
+  "usingComponents": {
+    "child-chip": "../../components/child-chip/index"
+  }
 }

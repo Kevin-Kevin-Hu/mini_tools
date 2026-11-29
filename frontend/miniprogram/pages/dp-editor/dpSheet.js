@@ -55,6 +55,34 @@ function viewOf(t, page) {
     statusCls: card.actCls,
     goalLabel: label,
     hasGoal: !!t.goal_id,
+    // 科目是选填项：chips 里含「不设」，选中态在 JS 算好（WXML 不写比较表达式）
+    subjectChips: logic.subjectChips(t.subject),
+  };
+}
+
+// 常用任务模板复用同一张浮层，但写的是 common_tasks，不是当天任务。
+// sheetMode 决定保存分支、哪些按钮显示；_sheet 里始终放一份 task 形状的草稿。
+function isCommonSheet(page) {
+  return page._sheetMode === "common";
+}
+
+function commonToTask(c) {
+  const t = logic.fromCommon(c || {});
+  // 模板没有目标 / 计时事件，保持空白即可；icon/subject/reward/category 由 fromCommon 带入
+  return { ...t, goal_id: null, events: [] };
+}
+
+function commonPayload(t) {
+  return {
+    title: String((t && t.title) || "").trim(),
+    detail: (t && t.detail) || "",
+    duration_min: Math.max(0, Number((t && t.duration_min) || 0) || 0),
+    rest_after_min: Math.max(0, Number((t && t.rest_after_min) || 0) || 0),
+    kind: "task",
+    subject: (t && t.subject) || "",
+    icon: (t && t.icon) || "🌟",
+    reward: Math.max(0, Number((t && t.reward) || 0) || 0),
+    category: logic.CATEGORIES.indexOf((t && t.category) || "") >= 0 ? t.category : "学习",
   };
 }
 
@@ -62,6 +90,7 @@ function viewOf(t, page) {
 // 目标一多整个选择器就点不开了（微信会静默失败）。
 // 选中值 0 是「不关联」，其余按 sheetGoalOptions 的顺序取 id。
 function onGoalPick(page, e) {
+  if (isCommonSheet(page)) return;
   const opts = page.data.sheetGoalOptions || [];
   const hit = opts[Number(e.detail.value)];
   if (!hit) return;
@@ -72,10 +101,12 @@ function openPanel(page, index) {
   if (!(index >= 0 && index < page.data.tasks.length)) return;
   const t = page.data.tasks[index];
   page._sheet = { ...t, events: (t.events || []).slice() };
+  page._sheetMode = "task";
   page._sheetIsNew = false;
   page._sheetInsertAt = -1;
   page.setData({
     sheetOpen: true,
+    sheetMode: "task",
     sheetIsNew: false,
     sheetIndex: index,
     sheet: viewOf(page._sheet, page),
@@ -87,10 +118,14 @@ function openPanel(page, index) {
 
 function closePanel(page) {
   page._sheet = null;
+  page._sheetMode = "task";
   page._sheetIsNew = false;
   page._sheetInsertAt = -1;
+  page._sheetCommonId = null;
+  page._sheetCommonIndex = -1;
   page.setData({
     sheetOpen: false,
+    sheetMode: "task",
     sheetIsNew: false,
     sheetIndex: -1,
     avaGridOpen: false,
@@ -100,7 +135,8 @@ function closePanel(page) {
 // 浮层内发生了状态转换 / 补录后，从 tasks 重新读回，别拿旧快照覆盖。
 // 新建态还没有对应 tasks 项，不能去读 sheetIndex(-1)。
 function sync(page) {
-  if (!page.data.sheetOpen || page._sheetIsNew) return;
+  // 常用任务模板没有 tasks 下标，不能被任务状态刷新覆盖
+  if (!page.data.sheetOpen || page._sheetIsNew || isCommonSheet(page)) return;
   const i = page.data.sheetIndex;
   const t = page.data.tasks[i];
   if (!t) return closePanel(page);
@@ -126,6 +162,7 @@ function patch(page, key, value) {
 // 保存：先校验标题，再把草稿写回 tasks（新建态此时才真正追加），立即单条落库。
 // 返回 false 表示校验没过：浮层保持打开，绝不改 tasks、绝不落库。
 function save(page) {
+  if (isCommonSheet(page)) return saveCommon(page);
   const i = page.data.sheetIndex;
   const isNew = !!page._sheetIsNew;
   if (!page._sheet || (!isNew && !(i >= 0 && i < page.data.tasks.length))) {
@@ -192,10 +229,12 @@ function save(page) {
 function addAndOpen(page, task, at) {
   const t = { ...task, events: (task.events || []).slice() };
   page._sheet = t;
+  page._sheetMode = "task";
   page._sheetIsNew = true;
   page._sheetInsertAt = typeof at === "number" ? at : -1;
   page.setData({
     sheetOpen: true,
+    sheetMode: "task",
     sheetIsNew: true,
     sheetIndex: -1,
     sheet: viewOf(t, page),
@@ -205,14 +244,86 @@ function addAndOpen(page, task, at) {
   });
 }
 
+// ---------- 常用任务模板：同一张浮层，写 common_tasks ----------
+function openCommon(page, index) {
+  const c = (page.data.common || [])[index];
+  if (!c) return;
+  const t = commonToTask(c);
+  page._sheet = t;
+  page._sheetMode = "common";
+  page._sheetIsNew = false;
+  page._sheetCommonId = c.id;
+  page._sheetCommonIndex = index;
+  page.setData({
+    sheetOpen: true,
+    sheetMode: "common",
+    sheetIsNew: false,
+    sheetIndex: -1,
+    sheet: viewOf(t, page),
+    sheetTiming: {},
+    avaGridOpen: false,
+    avatarOptions: logic.avatarOptions(t.icon),
+  });
+}
+
+function addCommonAndOpen(page) {
+  const t = commonToTask({});
+  page._sheet = t;
+  page._sheetMode = "common";
+  page._sheetIsNew = true;
+  page._sheetCommonId = null;
+  page._sheetCommonIndex = -1;
+  page.setData({
+    sheetOpen: true,
+    sheetMode: "common",
+    sheetIsNew: true,
+    sheetIndex: -1,
+    sheet: viewOf(t, page),
+    sheetTiming: {},
+    avaGridOpen: false,
+    avatarOptions: logic.avatarOptions(t.icon),
+  });
+}
+
+// 模板保存：先校验标题，再 upsert common_tasks；不碰 tasks、不碰积分账本。
+async function saveCommon(page) {
+  const payload = commonPayload(page._sheet);
+  if (!payload.title) {
+    wx.showToast({ title: "请填写任务名称", icon: "none" });
+    return false;
+  }
+  const isNew = !!page._sheetIsNew;
+  try {
+    if (isNew) {
+      const created = await api.dp.createCommon(payload);
+      page.setData({ common: [...(page.data.common || []), created] });
+    } else {
+      const id = page._sheetCommonId;
+      const idx = Number(page._sheetCommonIndex);
+      if (!id || !(idx >= 0 && idx < (page.data.common || []).length)) return false;
+      await api.dp.updateCommon(id, payload);
+      page.setData({
+        common: (page.data.common || []).map((c, i) => (i === idx ? { ...c, ...payload } : c)),
+      });
+    }
+    closePanel(page);
+    wx.showToast({ title: "已保存常用任务", icon: "success" });
+    return true;
+  } catch (_e) {
+    wx.showToast({ title: "保存失败，请重试", icon: "none" });
+    return false;
+  }
+}
+
 // 浮层里的复制 / 删除 / 插入 / 上下移：复用 dpTasks，data-i 绑 sheetIndex。
 // 新建态这些按钮在 WXML 里隐藏；这里再挡一层，防止 sheetIndex=-1 误伤别的任务。
 function dup(page, e) {
-  if (page._sheetIsNew) return;
+  if (isCommonSheet(page) || page._sheetIsNew) return;
   taskOps.dup(page, e);
   closePanel(page);
 }
 async function remove(page, e) {
+  if (isCommonSheet(page)) return;
   if (page._sheetIsNew) return closePanel(page); // 新建时「删除」等价于取消
   // 删除必须二次确认；取消时浮层保持打开，别把用户正在编辑的内容关掉
   const ok = await taskOps.removeWithConfirm(page, e);
@@ -220,13 +331,13 @@ async function remove(page, e) {
 }
 // 「插入」也是新建：走同一套草稿态，取消不产生空标题任务，保存时才落到 i+1
 function insertBelow(page, e) {
-  if (page._sheetIsNew) return;
+  if (isCommonSheet(page) || page._sheetIsNew) return;
   const i = Number(e.currentTarget.dataset.i);
   if (!(i >= 0 && i < page.data.tasks.length)) return;
   addAndOpen(page, logic.blankTask(), i + 1);
 }
 function move(page, e) {
-  if (page._sheetIsNew) return;
+  if (isCommonSheet(page) || page._sheetIsNew) return;
   const i = Number(e.currentTarget.dataset.i);
   const dir = Number(e.currentTarget.dataset.dir);
   const j = i + dir;
@@ -239,13 +350,16 @@ function move(page, e) {
 
 // 未点开始就直接完成（忘点开始的兜底）：记为「未计时完成」
 function finishDirect(page) {
+  if (isCommonSheet(page)) return;
   tm.apply(page, page.data.sheetIndex, timing.ACTION.FINISH);
   sync(page);
 }
 
+// 科目：选填项。没有「不设」按钮——再点一次已选科目就清空 subject，
+// 统计时归「未分类」；非法值直接忽略。
 function onSubject(page, e) {
-  const s = e.currentTarget.dataset.s;
-  if (logic.SUBJECTS.indexOf(s) >= 0) patch(page, "subject", s);
+  const next = logic.toggleSubject(page._sheet && page._sheet.subject, e.currentTarget.dataset.s);
+  patch(page, "subject", next);
 }
 function onCategory(page, e) {
   const c = e.currentTarget.dataset.c;
@@ -270,17 +384,21 @@ function pickAva(page, e) {
   });
 }
 function undoStart(page) {
+  if (isCommonSheet(page)) return;
   tm.apply(page, page.data.sheetIndex, timing.ACTION.UNDO_START);
   sync(page);
 }
 function undoFinish(page) {
+  if (isCommonSheet(page)) return;
   tm.apply(page, page.data.sheetIndex, timing.ACTION.UNDO_FINISH);
   sync(page);
 }
 function manualStart(page) {
+  if (isCommonSheet(page)) return;
   tm.manual(page, page.data.sheetIndex, "started_at");
 }
 function manualFinish(page) {
+  if (isCommonSheet(page)) return;
   tm.manual(page, page.data.sheetIndex, "finished_at");
 }
 
@@ -288,7 +406,7 @@ function manualFinish(page) {
 // 云端只改这一行的 plan_id（+ 目标计划末尾 ord），不动计时/事件/积分账本。
 // 成功后用 tid 把本地这条移除——绝不能再 persist，否则会把已挪走的任务写回今天。
 async function postpone(page, e) {
-  if (page._sheetIsNew) return;
+  if (isCommonSheet(page) || page._sheetIsNew) return;
   const i = Number(e.currentTarget.dataset.i);
   if (!(i >= 0 && i < page.data.tasks.length)) return;
   const t = page.data.tasks[i];
@@ -300,6 +418,11 @@ async function postpone(page, e) {
   const tomorrow = postponeLib.nextDate(today);
   if (!tomorrow) {
     wx.showToast({ title: "计划日期无效", icon: "none" });
+    return;
+  }
+  const uid = page.data.userId;
+  if (!uid) {
+    wx.showToast({ title: "缺少孩子信息，请重新进入", icon: "none" });
     return;
   }
   const ok = await new Promise((r) =>
@@ -314,7 +437,9 @@ async function postpone(page, e) {
     // 队列执行时重读：前面的写若动过列表，以当前同一 tid 为准
     const cur = page.data.tasks[i];
     if (!cur || cur.tid !== t.tid) return;
-    await api.dp.postponeTask(page.data.userId, page.data.planId, cur.tid, tomorrow);
+    // 单事务 RPC：挪行失败/0 行必定抛错 → enqueueWrite 的 reloadOnFail 重拉云端，
+    // 本地这条不会被移除（原子性由数据库保证，不靠前端先删后写）。
+    await api.dp.postponeTask(page.data.userId, today, cur.tid, tomorrow);
     closePanel(page);
     page.setData({ tasks: page.data.tasks.filter((x) => x.tid !== cur.tid) });
     page.refresh();
@@ -331,6 +456,9 @@ module.exports = {
   patch,
   save,
   addAndOpen,
+  openCommon,
+  addCommonAndOpen,
+  saveCommon,
   dup,
   remove,
   insertBelow,

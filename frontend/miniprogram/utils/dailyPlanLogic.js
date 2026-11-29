@@ -6,9 +6,14 @@ const timing = require("./taskTiming");
 
 const KIND_LABEL = { task: "任务", break: "休息", meal: "用餐" };
 
-// 科目标签：语文 / 数学 / 英语。仅对 kind=task 的学习任务有意义；
-// 休息/用餐不计入科目统计。取值固定这三个，外加「未分类」兜底。
-const SUBJECTS = ["语文", "数学", "英语"];
+// 科目标签：语文 / 数学 / 英语 / 运动。
+// **科目是选填项**：不选就存空串 ""，统计时归入「未分类」，不污染任何一科。
+// 仅对 kind=task 的学习任务有意义；休息/用餐不计入科目统计。
+const SUBJECTS = ["语文", "数学", "英语", "运动"];
+
+// 未选科目时的取值（空串）。用空串而不是 null/undefined，
+// 便于 WXML 直接比较、JSON 序列化也稳定。
+const NO_SUBJECT = "";
 
 // 任务分类：学习 / 兴趣 / 生活。只是个标签（区别于 SUBJECTS 管时长统计），
 // 用于给孩子区分任务性质，如「兴趣」的画画、乐高。与 subject 并存、语义不同。
@@ -84,9 +89,86 @@ function childAvatarOf(name) {
   return CHILD_AVATARS[sum % CHILD_AVATARS.length];
 }
 
-// 按科目挑一个默认图标；非语数英/缺省回退 🌟
+// 按科目挑一个默认图标；非语数英运/缺省回退 🌟
 function defaultIconFor(subject) {
-  return { 语文: "📖", 数学: "🔢", 英语: "🔤" }[subject] || "🌟";
+  return { 语文: "📖", 数学: "🔢", 英语: "🔤", 运动: "⚽" }[subject] || "🌟";
+}
+
+// 科目选择 chips：只有 4 个科目，**没有「不设」按钮**。
+// 取消就是再点一次已选中的科目（把 subject 清成空串），统计时归「未分类」。
+// 返回 {v, label, on}，选中态在 JS 里算好，WXML 不用写比较表达式。
+function subjectChips(cur) {
+  const c = cur || NO_SUBJECT;
+  return SUBJECTS.map((s) => ({ v: s, label: s, on: s === c }));
+}
+
+// 点已选科目 = 取消选中（空串）；点别的科目 = 换选；非法值忽略。
+function toggleSubject(cur, s) {
+  if (SUBJECTS.indexOf(s) < 0) return cur || NO_SUBJECT;
+  return (cur || NO_SUBJECT) === s ? NO_SUBJECT : s;
+}
+
+// 任务列表上方的科目切换按钮：4 个科目 + 未分类，单选开关。
+// 没有「全部」按钮：**一个都不选 = 不过滤（显示全部）**；点某科选中，再点一次取消。
+// 筛选值用 ASCII 常量（WXML dataset 友好），显示文案单独放在 label。
+const SUBJECT_FILTER_OTHER = "other";
+
+function validSubjectFilter(v) {
+  return v === SUBJECT_FILTER_OTHER || SUBJECTS.indexOf(v) >= 0;
+}
+
+// 兼容单个字符串（老数据/误传）与数组；去重、丢脏值，空数组就是「显示全部」。
+function normalizeSubjectFilters(v) {
+  const input = Array.isArray(v) ? v : typeof v === "string" && v ? [v] : [];
+  const out = [];
+  input.forEach((x) => {
+    if (validSubjectFilter(x) && out.indexOf(x) < 0) out.push(x);
+  });
+  return out;
+}
+
+// 单选开关：点新按钮自动取消上一个；点同一个按钮才取消选中（恢复全部显示）。
+// 用单元素数组表示「当前选中」，空数组表示没选，WXML / refresh 的口径不变。
+function toggleSubjectFilter(selected, v) {
+  const cur = normalizeSubjectFilters(selected);
+  if (!validSubjectFilter(v)) return cur;
+  return cur.length === 1 && cur[0] === v ? [] : [v];
+}
+
+// 一条任务归属哪个筛选桶：休息/用餐和没选科目（含脏数据）都进「未分类」，
+// 这样按科目查看时它们既不会乱入某科，也不会因为筛选而永久消失。
+function subjectBucket(t) {
+  return t && t.subject && SUBJECTS.indexOf(t.subject) >= 0
+    ? t.subject
+    : SUBJECT_FILTER_OTHER;
+}
+
+// 未选中任何科目时全部显示；选中后只显示该科目的任务。
+function matchesSubjectFilters(t, filters) {
+  const list = normalizeSubjectFilters(filters);
+  return list.length === 0 || list.indexOf(subjectBucket(t)) >= 0;
+}
+
+// 按钮上的数量随当天任务实时算；选项永远齐全，空科目也会显示（数量 0）。
+function subjectFilterOptions(tasks, selected) {
+  const list = Array.isArray(tasks) ? tasks : [];
+  const cur = normalizeSubjectFilters(selected);
+  const counts = {};
+  SUBJECTS.forEach((s) => {
+    counts[s] = 0;
+  });
+  counts[SUBJECT_FILTER_OTHER] = 0;
+  list.forEach((t) => {
+    counts[subjectBucket(t)] += 1;
+  });
+  return SUBJECTS.map((s) => ({ v: s, label: s, count: counts[s], on: cur.indexOf(s) >= 0 })).concat([
+    {
+      v: SUBJECT_FILTER_OTHER,
+      label: "未分类",
+      count: counts[SUBJECT_FILTER_OTHER],
+      on: cur.indexOf(SUBJECT_FILTER_OTHER) >= 0,
+    },
+  ]);
 }
 
 const PRESETS = [
@@ -99,15 +181,16 @@ const DEFAULT_REST = 20;
 
 // duration_min = 预计时长（创建时填）；实际用时由计时事件派生，不存在任务定义里。
 // rest_after_min / first_start 属「隐藏保留」字段：数据仍在、UI 不再编辑/展示，随时可回退。
+// 新任务默认**不选科目**（NO_SUBJECT）：科目是选填项，不能让默认科目把统计带偏。
 function blankTask() {
   return {
     kind: "task",
     title: "",
     detail: "",
-    subject: "语文",
+    subject: NO_SUBJECT,
     category: "学习",
     reward: DEFAULT_REWARD,
-    icon: defaultIconFor("语文"),
+    icon: defaultIconFor(NO_SUBJECT),
     duration_min: 45,
     rest_after_min: DEFAULT_REST,
     is_preset: 0,
@@ -118,14 +201,16 @@ function blankTask() {
 }
 
 function fromCommon(c) {
+  const subj = c.subject || NO_SUBJECT;
   return {
     kind: c.kind || "task",
     title: c.title || "",
     detail: c.detail || "",
-    subject: c.subject || "语文",
+    subject: subj,
     category: c.category || "学习",
-    reward: c.reward || DEFAULT_REWARD,
-    icon: c.icon || defaultIconFor(c.subject || "语文"),
+    // 0 是合法的「不给星星」，不能让 || 把它换成默认值
+    reward: c.reward === 0 ? 0 : Number(c.reward) || DEFAULT_REWARD,
+    icon: c.icon || defaultIconFor(subj),
     duration_min: c.duration_min || 30,
     rest_after_min: c.kind === "task" ? DEFAULT_REST : 0,
     is_preset: 0,
@@ -135,11 +220,20 @@ function fromCommon(c) {
   };
 }
 
+// 各科统计桶：科目全集 + 「未分类」（没选科目 / 非法值的任务都进这里）。
+function emptySubjectSums() {
+  const sums = { 未分类: 0 };
+  SUBJECTS.forEach((s) => {
+    sums[s] = 0;
+  });
+  return sums;
+}
+
 // 按科目汇总时长（分钟）。只统计 kind=task 的学习任务；
 // 休息/用餐不计入科目，subject 非法/为空归入「未分类」。
-// 返回固定结构：{ 语文, 数学, 英语, 未分类 }，方便 UI 直接点名取数。
+// 返回结构由 SUBJECTS 动态生成（加科目不用改这里）。
 function subjectMinutes(tasks) {
-  const sums = { 语文: 0, 数学: 0, 英语: 0, 未分类: 0 };
+  const sums = emptySubjectSums();
   (tasks || []).forEach((t) => {
     if (!t || t.kind !== "task") return;
     const s = t.subject && SUBJECTS.indexOf(t.subject) >= 0 ? t.subject : "未分类";
@@ -151,7 +245,7 @@ function subjectMinutes(tasks) {
 // 按科目汇总「实际用时」（分钟，仅任务计入，未计时/脏数据按 0）。
 // 与 subjectMinutes（预计时长）并列，统计卡同时展示两个口径。
 function subjectActualMinutes(tasks, now) {
-  const sums = { 语文: 0, 数学: 0, 英语: 0, 未分类: 0 };
+  const sums = emptySubjectSums();
   (tasks || []).forEach((t) => {
     if (!t || t.kind !== "task") return;
     const s = t.subject && SUBJECTS.indexOf(t.subject) >= 0 ? t.subject : "未分类";
@@ -295,6 +389,7 @@ function weekDates(dateStr) {
 module.exports = {
   KIND_LABEL,
   SUBJECTS,
+  NO_SUBJECT,
   CATEGORIES,
   DEFAULT_REWARD,
   AVATARS,
@@ -303,6 +398,13 @@ module.exports = {
   CHILD_AVATARS,
   childAvatarOf,
   defaultIconFor,
+  subjectChips,
+  toggleSubject,
+  SUBJECT_FILTER_OTHER,
+  normalizeSubjectFilters,
+  toggleSubjectFilter,
+  matchesSubjectFilters,
+  subjectFilterOptions,
   PRESETS,
   DEFAULT_REST,
   blankTask,

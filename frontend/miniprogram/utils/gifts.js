@@ -1,8 +1,7 @@
-// 礼物全部是数据（child_users.meta.gifts），代码里不再有「内置目录」。
-// 每个孩子第一次进礼物页时，用 DEFAULT_GIFTS 作为初始种子写一次 meta.gifts，
-// 之后增删改都直接落在数据上，任何一条礼物都能真删；老 meta.customGifts 会一并并入。
-// 点「想要」写 meta.wishes、兑换写 meta.redeemed，两者在「我的心愿单」页合并展示。
-// 删除礼物不动 wishes / redeemed / stars：心愿和兑换记录是历史，不跟着商品下架消失。
+// 礼物清单是**家庭维度**的一份数据（family_gifts），不再存在 child_users.meta.gifts。
+// 这里只放纯函数：默认种子 + 列表增删改 + 心愿 wanted 标记。
+// 心愿 wishes / 兑换 redeemed 仍归孩子，存在 meta 里，本文件绝不碰 stars。
+// 历史 giftId 引用靠 id 保持不变；同名合并后的旧 id 记在云端 data.former_ids。
 const DEFAULT_GIFTS = [
   { id: "icecream", name: "冰淇淋", cost: 10, icon: "🍦" },
   { id: "game", name: "游戏时间1小时", cost: 15, icon: "🎮" },
@@ -18,63 +17,58 @@ function arr(v) {
   return Array.isArray(v) ? v : [];
 }
 
-// 空数组也算「已初始化」：家长把礼物全删光了，不能下次进来又自动补回来
-function hasGiftList(meta) {
-  return !!(meta && Array.isArray(meta.gifts));
+// 去重键与 SQL 的 lower(btrim(name)) 对齐：前后端必须一致，否则会建出重名礼物
+function nameKey(name) {
+  return String(name || "").trim().toLowerCase();
 }
 
-// 一次性种子：默认礼物 + 旧版本自定义礼物，写进 meta.gifts（不改原对象）
-function seedGifts(meta) {
-  const m = meta || {};
-  const own = arr(m.customGifts)
+function hasGiftList(list) {
+  return Array.isArray(list);
+}
+
+// 家庭第一次打开礼物页时的种子（返回新对象，不暴露可变常量）
+function initialGifts() {
+  return DEFAULT_GIFTS.map((g) => Object.assign({}, g));
+}
+
+// 组装商店列表：只读数据，给每张卡算好 wanted 标记
+function buildGiftList(list, wishes) {
+  const names = arr(wishes).map((w) => String((w && w.name) || "").trim());
+  return arr(list)
     .filter((g) => g && g.id)
-    .map((g) => Object.assign({}, g));
-  return Object.assign({}, m, {
-    gifts: DEFAULT_GIFTS.map((g) => Object.assign({}, g)).concat(own),
-  });
+    .map((g) =>
+      Object.assign({}, g, {
+        wanted: names.indexOf(String(g.name || "").trim()) >= 0,
+      })
+    );
 }
 
-// 组装商店列表：直接读 meta.gifts，并给每张卡算好 wanted 标记
-function buildGiftList(meta) {
-  const m = meta || {};
-  const names = arr(m.wishes).map((w) => String((w && w.name) || "").trim());
-  return arr(m.gifts)
-    .filter((g) => g && g.id)
-    .map((g) => Object.assign({}, g, { wanted: names.indexOf(String(g.name || "").trim()) >= 0 }));
+// 以下三个函数都是「列表 → 新列表」，不改原数组/原对象，落库由 familyGiftsApi 负责
+function deleteGift(list, id) {
+  const copy = arr(list).map((g) => Object.assign({}, g));
+  if (!id) return copy;
+  return copy.filter((g) => !g || g.id !== id);
 }
 
-// 真删一件礼物：返回新的 meta（不改原对象），其它字段原样保留
-function deleteGift(meta, id) {
-  const m = meta || {};
-  if (!id) return Object.assign({}, m);
-  return Object.assign({}, m, {
-    gifts: arr(m.gifts).filter((g) => !g || g.id !== id),
-  });
+function addGift(list, item) {
+  const copy = arr(list).map((g) => Object.assign({}, g));
+  if (!item || !item.id) return copy;
+  return copy.concat([Object.assign({}, item)]);
 }
 
-// 新增一件礼物：同样返回新的 meta
-function addGift(meta, item) {
-  const m = meta || {};
-  if (!item || !item.id) return Object.assign({}, m);
-  return Object.assign({}, m, { gifts: arr(m.gifts).concat([item]) });
-}
-
-// 编辑一件礼物：只覆盖指定 id 的字段，id 保持不变（心愿/兑换记录按 giftId 引用历史）。
-// 其它礼物和 wishes/redeemed/stars 都不动，返回新的 meta。
-function updateGift(meta, id, patch) {
-  const m = meta || {};
-  if (!id || !patch) return Object.assign({}, m);
-  return Object.assign({}, m, {
-    gifts: arr(m.gifts).map((g) =>
-      g && g.id === id ? Object.assign({}, g, patch, { id: g.id }) : g
-    ),
-  });
+function updateGift(list, id, patch) {
+  const copy = arr(list).map((g) => Object.assign({}, g));
+  if (!id || !patch) return copy;
+  return copy.map((g) =>
+    g && g.id === id ? Object.assign({}, g, patch, { id: g.id }) : g
+  );
 }
 
 module.exports = {
   DEFAULT_GIFTS,
+  nameKey,
   hasGiftList,
-  seedGifts,
+  initialGifts,
   buildGiftList,
   deleteGift,
   addGift,

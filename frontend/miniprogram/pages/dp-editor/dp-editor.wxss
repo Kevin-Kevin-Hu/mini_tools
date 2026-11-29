@@ -866,6 +866,79 @@
 .chip-hover {
   opacity: 0.6;
 }
+/* 科目选择：小胶囊 chip（4 个科目 + 「不设」），选中态用品牌色实心 */
+.s-chip {
+  font-size: 26rpx;
+  padding: 10rpx 26rpx;
+  border-radius: 999rpx;
+  background: #fff;
+  border: 1rpx solid var(--line);
+  color: #48536b;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+.s-chip.on {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #fff;
+  font-weight: 700;
+}
+/* 控件下方的一行说明 */
+.tip {
+  margin-top: 10rpx;
+  font-size: 22rpx;
+  color: #98a2b3;
+  line-height: 1.4;
+}
+/* 任务列表上方的科目切换：横向胶囊，数量只是辅助，不抢占按钮宽度 */
+.subject-filter {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  margin: 0 24rpx 16rpx;
+}
+.sf-label {
+  flex: 0 0 auto;
+  font-size: 24rpx;
+  color: #7a8499;
+}
+.sf-scroll {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+}
+.sf-inner {
+  display: inline-flex;
+  align-items: center;
+  gap: 8rpx;
+  padding-right: 4rpx;
+}
+.sf-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4rpx;
+  padding: 10rpx 16rpx;
+  border-radius: 999rpx;
+  background: #fff;
+  border: 1rpx solid var(--line);
+  color: #48536b;
+  font-size: 24rpx;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.sf-chip.on {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #fff;
+  font-weight: 700;
+}
+.sf-count {
+  font-size: 20rpx;
+  opacity: 0.65;
+}
+.sf-chip-hover {
+  opacity: 0.6;
+}
 .pad-h {
   padding: 0 32rpx 40rpx;
 }
@@ -970,11 +1043,24 @@
 .mg-row {
   display: flex;
   align-items: center;
-  gap: 16rpx;
+  flex-wrap: wrap;
+  gap: 12rpx;
   padding: 12rpx 0;
   border-bottom: 1rpx solid #eef1f6;
 }
+/* 编辑 / 删除并排：用 <view class="act"> 自绘，避免微信 <button> 在 flex 里被撑满整行 */
+.mg-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 12rpx;
+  flex: 0 0 auto;
+}
+.mg-acts .act {
+  padding: 8rpx 22rpx;
+}
 .mg-name {
+  flex: 1 1 auto;
+  min-width: 0;
   font-weight: 600;
 }
 .mg-dur {
@@ -1234,18 +1320,20 @@
 .sheet-in {
   width: 100%;
   box-sizing: border-box;
-  /* 微信原生 input 默认只有约 1.4em 高，只给 padding 会把中文上下裁掉 */
+  /* 微信原生 input 的文字垂直居中靠 line-height = height，不能用 padding 撑高：
+     padding 会把文字基线压到底部（截图里「学校作业」贴底就是这个原因）。 */
   height: 96rpx;
   min-height: 96rpx;
-  padding: 20rpx;
+  padding: 0 20rpx;
   font-size: 32rpx;
-  line-height: 56rpx; /* 96 - 上下 padding 40 = 56，文字正好垂直居中 */
+  line-height: 96rpx;
   margin-bottom: 18rpx;
 }
-/* textarea 有 auto-height，不能被固定高度锁死 */
+/* textarea 有 auto-height，不能被固定高度锁死；它靠 padding 撑内边距、文字顶对齐 */
 .sheet-detail {
   height: auto;
   min-height: 140rpx;
+  padding: 20rpx;
   line-height: 1.5;
 }
 .sheet-foot {

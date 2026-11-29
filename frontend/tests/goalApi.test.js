@@ -1,7 +1,7 @@
 // 目标数据访问层单测：用假 cloud 客户端跑真实的 goalApi 逻辑。
 // 钉住的都是「一旦写错就静默丢数据」的地方：
 //   ① 可写字段白名单（owner_id / child_user_id 不能被前端随手改）
-//   ② appendTasks 当天没有计划时要先建计划，再把「已有 + 新增」整批 upsert
+//   ② appendTasks 往某天追加任务：读「已有 + 新增」整批 upsert（日期即计划，无需建表）
 //   ③ goalTasks 要把 plan_date 摊到每条任务上（目标页按日期分组全靠它）
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -80,6 +80,9 @@ function makeDb(seed) {
       order() {
         return chain;
       },
+      limit() {
+        return chain;
+      },
       single() {
         ctx.single = true;
         return chain;
@@ -114,19 +117,12 @@ function rowToTask(r) {
 function makeApi(seed, dpCalls) {
   const db = makeDb(seed);
   const dp = {
-    async createPlan(uid, date, firstStart) {
-      dpCalls.push(["createPlan", uid, date, firstStart]);
-      const row = { id: `p-new-${dpCalls.length}`, child_user_id: uid, plan_date: date };
-      db.tables.plans = db.tables.plans || [];
-      db.tables.plans.push(row);
-      return { id: row.id };
-    },
-    async taskItems(planId) {
-      dpCalls.push(["taskItems", planId]);
+    async taskItems(uid, date) {
+      dpCalls.push(["taskItems", uid, date]);
       return [{ tid: "old", title: "已有任务" }];
     },
-    async saveTasks(planId, list) {
-      dpCalls.push(["saveTasks", planId, list.map((t) => t.title)]);
+    async saveTasks(uid, date, list) {
+      dpCalls.push(["saveTasks", uid, date, list.map((t) => t.title)]);
     },
   };
   const api = build({
@@ -170,32 +166,42 @@ test("updateGoal：只写白名单字段，并带上 updated_at", async () => {
   assert.ok(g.updated_at, "要写 updated_at");
 });
 
-test("planByDate：当天有计划返回该行，没有返回 null", async () => {
+test("planByDate：当天有任务返回日期 id，没有返回 null", async () => {
   const calls = [];
   const { api } = makeApi(
     {
-      plans: [
-        { id: "p1", child_user_id: "c1", plan_date: "2026-08-01" },
-        { id: "p2", child_user_id: "c2", plan_date: "2026-08-01" },
+      task_items: [
+        { id: "i1", child_user_id: "c1", plan_date: "2026-08-01", tid: "t1" },
+        { id: "i2", child_user_id: "c2", plan_date: "2026-08-01", tid: "t2" },
       ],
     },
     calls
   );
-  assert.equal((await api.planByDate("c1", "2026-08-01")).id, "p1");
+  assert.equal((await api.planByDate("c1", "2026-08-01")).id, "2026-08-01");
   assert.equal(await api.planByDate("c1", "2026-08-02"), null);
 });
 
-test("goalTasks：扁平返回并带 plan_id / plan_date", async () => {
+test("goalTasks：扁平返回并带 plan_date（任务直挂日期，不再联表 plans）", async () => {
   const calls = [];
   const { api } = makeApi(
     {
-      plans: [
-        { id: "p1", child_user_id: "c1", plan_date: "2026-08-01" },
-        { id: "p2", child_user_id: "c1", plan_date: "2026-08-02" },
-      ],
       task_items: [
-        { id: "i1", plan_id: "p1", tid: "t1", title: "口算", data: { goal_id: "g1" } },
-        { id: "i2", plan_id: "p2", tid: "t2", title: "应用题", data: {} },
+        {
+          id: "i1",
+          child_user_id: "c1",
+          plan_date: "2026-08-01",
+          tid: "t1",
+          title: "口算",
+          data: { goal_id: "g1" },
+        },
+        {
+          id: "i2",
+          child_user_id: "c1",
+          plan_date: "2026-08-02",
+          tid: "t2",
+          title: "应用题",
+          data: {},
+        },
       ],
     },
     calls
@@ -208,42 +214,46 @@ test("goalTasks：扁平返回并带 plan_id / plan_date", async () => {
   assert.equal(list[1].tid, "t2");
 });
 
-test("goalTasks：一个计划都没有时直接返回空，不再发第二次查询", async () => {
+test("goalTasks：一条任务都没有时返回空", async () => {
   const calls = [];
-  const { api } = makeApi({ plans: [], task_items: [] }, calls);
+  const { api } = makeApi({ task_items: [] }, calls);
   // 注意：返回值来自 vm 沙箱，跨 realm 的数组不能用 deepEqual（原型不同）
   const list = await api.goalTasks("c1");
   assert.equal(list.length, 0);
 });
 
-test("appendTasks：当天没有计划 → 先建计划，再整批 upsert 已有 + 新增", async () => {
+test("appendTasks：日期即计划，直接读已有 + 新增整批 upsert，不建计划表", async () => {
   const calls = [];
-  const { api } = makeApi({ plans: [] }, calls);
+  const { api } = makeApi({}, calls);
   const planId = await api.appendTasks("c1", "2026-08-03", [
     { tid: "n1", title: "口算 10 道", goal_id: "g1" },
     { tid: "n2", title: "  ", goal_id: "g1" }, // 空标题被过滤
   ]);
-  assert.equal(planId, "p-new-1");
-  assert.deepEqual(calls[0], ["createPlan", "c1", "2026-08-03", "07:00"]);
-  assert.deepEqual(calls[1], ["taskItems", "p-new-1"]);
-  assert.deepEqual(calls[2], ["saveTasks", "p-new-1", ["已有任务", "口算 10 道"]]);
+  assert.equal(planId, "2026-08-03");
+  assert.deepEqual(calls[0], ["taskItems", "c1", "2026-08-03"]);
+  assert.deepEqual(calls[1], ["saveTasks", "c1", "2026-08-03", ["已有任务", "口算 10 道"]]);
 });
 
-test("appendTasks：当天已有计划 → 不重复建计划", async () => {
+test("appendTasks：重复追加同一天也不建计划，仍只 upsert", async () => {
   const calls = [];
   const { api } = makeApi(
-    { plans: [{ id: "p9", child_user_id: "c1", plan_date: "2026-08-03" }] },
+    { task_items: [{ id: "i9", child_user_id: "c1", plan_date: "2026-08-03", tid: "t9" }] },
     calls
   );
   const planId = await api.appendTasks("c1", "2026-08-03", [{ tid: "n1", title: "读书" }]);
-  assert.equal(planId, "p9");
+  assert.equal(planId, "2026-08-03");
   assert.equal(calls.filter((c) => c[0] === "createPlan").length, 0);
-  assert.deepEqual(calls[calls.length - 1], ["saveTasks", "p9", ["已有任务", "读书"]]);
+  assert.deepEqual(calls[calls.length - 1], [
+    "saveTasks",
+    "c1",
+    "2026-08-03",
+    ["已有任务", "读书"],
+  ]);
 });
 
 test("appendTasks：全是空标题 → 什么都不做，返回 null", async () => {
   const calls = [];
-  const { api } = makeApi({ plans: [] }, calls);
+  const { api } = makeApi({}, calls);
   assert.equal(await api.appendTasks("c1", "2026-08-03", [{ title: " " }, null]), null);
   assert.equal(calls.length, 0);
 });

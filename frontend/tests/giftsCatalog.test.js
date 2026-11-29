@@ -1,129 +1,81 @@
-// 礼物全部数据化：默认礼物只做一次性种子，之后任何一条都能真删
+// 家庭维度礼物：纯列表函数 + 页面接线 + SQL 守卫
+// 钉住：礼物不再写 child_users.meta.gifts；心愿/兑换历史不跟着商品下架；
+//      空列表 ≠ 没初始化（meta.familyGiftsSeeded 区分）；SQL 迁移只 INSERT 不改源数据。
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import catalog from "../miniprogram/utils/gifts.js";
 
-const { DEFAULT_GIFTS, hasGiftList, seedGifts, buildGiftList, deleteGift, addGift, updateGift } =
-  catalog;
+const {
+  DEFAULT_GIFTS,
+  nameKey,
+  hasGiftList,
+  initialGifts,
+  buildGiftList,
+  deleteGift,
+  addGift,
+  updateGift,
+} = catalog;
 const CUSTOM = { id: "gift-1", name: "贴纸一套", cost: 12, icon: "🎁" };
 
-function meta(patch = {}) {
-  return { stars: 30, wishes: [], redeemed: [], ...patch };
-}
+test("initialGifts：默认种子只有 8 条且每次返回新对象，调用方改不到常量", () => {
+  const a = initialGifts();
+  assert.equal(a.length, 8);
+  assert.deepEqual(a, DEFAULT_GIFTS);
+  a[0].cost = 999;
+  assert.equal(DEFAULT_GIFTS[0].cost, 10);
+  assert.notEqual(initialGifts()[0], a[0]);
+});
 
-test("hasGiftList：空数组也算已初始化，删光后不能自动补回", () => {
-  assert.equal(hasGiftList(meta()), false);
-  assert.equal(hasGiftList(meta({ gifts: [] })), true, "家长全删光了就保持空");
-  assert.equal(hasGiftList(meta({ gifts: "bad" })), false);
+test("nameKey：与 SQL lower(btrim(name)) 对齐，前后端去重键一致", () => {
+  assert.equal(nameKey("  冰淇淋  "), "冰淇淋");
+  assert.equal(nameKey(" IceCream "), "icecream");
+  assert.equal(nameKey(null), "");
+});
+
+test("hasGiftList：只有数组算已初始化，空数组也算（不自动补种子）", () => {
+  assert.equal(hasGiftList([]), true);
+  assert.equal(hasGiftList("bad"), false);
   assert.equal(hasGiftList(null), false);
 });
 
-test("seedGifts：默认礼物 + 旧 customGifts 一次性写入 meta.gifts，其它字段原样保留", () => {
-  const m = meta({
-    wishes: [{ name: "冰淇淋" }],
-    redeemed: [{ giftId: "icecream", name: "冰淇淋" }],
-    customGifts: [CUSTOM],
-  });
-  const a = seedGifts(m);
-  assert.equal(a.gifts.length, DEFAULT_GIFTS.length + 1);
-  assert.equal(a.gifts[0].id, DEFAULT_GIFTS[0].id);
-  assert.equal(a.gifts[a.gifts.length - 1].id, CUSTOM.id);
-  assert.equal(a.stars, 30);
-  assert.deepEqual(a.wishes, m.wishes);
-  assert.deepEqual(a.redeemed, m.redeemed);
-  assert.equal(m.gifts, undefined, "不改原对象");
-  assert.equal(hasGiftList(a), true, "种子写完后不再重复 seed");
-  assert.equal(seedGifts(null).gifts.length, DEFAULT_GIFTS.length);
+test("buildGiftList：只读列表，按心愿名字打 wanted，不改原对象", () => {
+  const list = initialGifts().concat([CUSTOM]);
+  const out = buildGiftList(list, [{ name: "贴纸一套" }]);
+  assert.equal(out.length, 9);
+  assert.equal(out[8].wanted, true);
+  assert.equal(out[0].wanted, false);
+  assert.equal(out[0].wanted === undefined, false);
+  assert.equal(list[8].wanted, undefined, "不改原对象");
+  assert.deepEqual(buildGiftList(null, null), []);
+  assert.deepEqual(buildGiftList([{ id: "" }], []), []);
 });
 
-test("buildGiftList：只读 meta.gifts，代码里的默认目录不再参与渲染", () => {
-  const m = seedGifts(meta({ wishes: [{ name: "贴纸一套" }], customGifts: [CUSTOM] }));
-  const list = buildGiftList(m);
-  assert.equal(list.length, DEFAULT_GIFTS.length + 1);
-  assert.equal(list[list.length - 1].wanted, true, "心愿按名字命中");
-  assert.equal(list[0].wanted, false);
-  // 删光之后就是空列表，绝不能把默认礼物补回来
-  assert.deepEqual(buildGiftList(meta({ gifts: [] })), []);
-  assert.deepEqual(buildGiftList(null), []);
-  assert.deepEqual(buildGiftList(meta({ gifts: "bad", wishes: null })), []);
-});
-
-test("deleteGift：默认礼物和自定义礼物一样真删，重复删幂等，历史字段不动", () => {
-  const m = seedGifts(meta({ customGifts: [CUSTOM] }));
-  const a = deleteGift(m, "icecream");
-  assert.equal(a.gifts.length, m.gifts.length - 1);
+test("deleteGift：真删一条且幂等，默认礼物与自定义礼物一视同仁", () => {
+  const list = initialGifts().concat([CUSTOM]);
+  const a = deleteGift(list, "icecream");
+  assert.equal(a.length, 8);
   assert.equal(
-    a.gifts.some((g) => g.id === "icecream"),
+    a.some((g) => g.id === "icecream"),
     false
   );
-  assert.equal(a.deletedGiftIds, undefined, "不再有软删列表");
-  assert.equal(a.stars, 30);
-  assert.equal(m.gifts.length, DEFAULT_GIFTS.length + 1, "不改原对象");
-  assert.deepEqual(deleteGift(a, "icecream").gifts, a.gifts);
-  const b = deleteGift(a, CUSTOM.id);
-  assert.equal(b.gifts.length, DEFAULT_GIFTS.length - 1);
-  assert.equal(
-    buildGiftList(b).some((g) => g.id === CUSTOM.id),
-    false
-  );
+  assert.deepEqual(deleteGift(a, "icecream"), a);
+  assert.equal(deleteGift(a, CUSTOM.id).length, 7);
+  assert.equal(list.length, 9, "不改原数组");
 });
 
-test("deleteGift / addGift：空 id、脏数据容错", () => {
-  const dirty = meta({ gifts: null, customGifts: null });
-  assert.equal(deleteGift(dirty, "").gifts, null);
-  assert.deepEqual(deleteGift(dirty, "x").gifts, []);
-  assert.deepEqual(addGift(dirty, null).gifts, null);
-  assert.deepEqual(addGift(dirty, CUSTOM).gifts, [CUSTOM]);
-  assert.equal(addGift(null, CUSTOM).gifts.length, 1);
-});
-
-test("updateGift：只改指定 id 的星星数（含名称/图标），id 不变、其它礼物和历史字段不动", () => {
-  const m = seedGifts(meta({ customGifts: [CUSTOM] }));
-  const a = updateGift(m, "icecream", { cost: 88, name: "大冰淇淋", icon: "🍨" });
-  const edited = a.gifts.filter((g) => g.id === "icecream")[0];
+test("addGift / updateGift：id 不变（历史 giftId 引用有效），不改原数组", () => {
+  const list = initialGifts();
+  assert.deepEqual(addGift(list, null), list);
+  const a = addGift(list, CUSTOM);
+  assert.equal(a.length, 9);
+  const b = updateGift(a, "icecream", { cost: 88, name: "大冰淇淋", id: "hacked" });
+  const edited = b.filter((g) => g.id === "icecream")[0];
   assert.equal(edited.cost, 88);
   assert.equal(edited.name, "大冰淇淋");
-  assert.equal(edited.icon, "🍨");
-  assert.equal(edited.id, "icecream", "id 不变，历史 giftId 引用仍有效");
-  assert.equal(a.gifts.length, m.gifts.length, "不增不减");
-  // 其它礼物原样
-  assert.deepEqual(
-    a.gifts.filter((g) => g.id !== "icecream"),
-    m.gifts.filter((g) => g.id !== "icecream")
-  );
-  // 星星余额、心愿、兑换记录都不动
-  assert.equal(a.stars, 30);
-  assert.deepEqual(a.wishes, m.wishes);
-  assert.deepEqual(a.redeemed, m.redeemed);
-  assert.equal(m.gifts.filter((g) => g.id === "icecream")[0].cost, 10, "不改原对象");
-});
-
-test("updateGift：空 id / 空 patch / 不存在的 id 容错，不改数据", () => {
-  const m = meta({ gifts: [CUSTOM] });
-  assert.deepEqual(updateGift(m, "", { cost: 5 }).gifts, m.gifts);
-  assert.deepEqual(updateGift(m, CUSTOM.id, null).gifts, m.gifts);
-  assert.deepEqual(updateGift(m, "nope", { cost: 5 }).gifts, m.gifts);
-  assert.deepEqual(updateGift(null, CUSTOM.id, { cost: 5 }).gifts, []);
-  // id 不能通过 patch 被改写
-  assert.equal(updateGift(m, CUSTOM.id, { id: "hacked", cost: 9 }).gifts[0].id, CUSTOM.id);
-});
-
-test("端到端：种子 → 删掉默认礼物 → 下次进入不会自动补回", () => {
-  let m = seedGifts(meta());
-  m = deleteGift(m, "book");
-  assert.equal(hasGiftList(m), true);
-  const nextLoad = hasGiftList(m) ? m : seedGifts(m);
-  assert.equal(nextLoad.gifts.length, DEFAULT_GIFTS.length - 1);
-  assert.equal(
-    buildGiftList(nextLoad).some((g) => g.id === "book"),
-    false
-  );
-  m = addGift(m, CUSTOM);
-  assert.equal(
-    buildGiftList(m).some((g) => g.id === CUSTOM.id),
-    true
-  );
+  assert.equal(edited.id, "icecream", "patch 里的 id 不许生效");
+  assert.equal(a[0].cost, 10, "不改原数组");
+  assert.deepEqual(updateGift(b, "nope", { cost: 5 }), b);
 });
 
 test("WXML 回归：编辑/删除角标对每条礼物都在，且不再有内置/自定义之分与恢复入口", () => {
@@ -140,17 +92,34 @@ test("WXML 回归：编辑/删除角标对每条礼物都在，且不再有内�
   assert.ok(!wxml.includes("restoreBuiltin"), "不再需要恢复内置礼物入口");
 });
 
-test("编辑接线：页面有 editGift 入口，confirmForm 按模式走 updateGift/addGift 分支", () => {
+test("页面接线：礼物走 api.dp.familyGifts，不再 patchChildMeta({ gifts })", () => {
   const js = readFileSync(new URL("../miniprogram/pages/gifts/gifts.js", import.meta.url), "utf8");
-  assert.ok(js.includes("editGift(e)"), "有编辑入口");
-  assert.ok(js.includes("this._formEditId = id"), "编辑时记住礼物 id");
-  assert.ok(js.includes("const editing = !!this._formEditId;"), "按 id 判定编辑模式");
+  for (const call of ["list", "seed", "add", "update", "remove"]) {
+    assert.ok(js.includes(`api.dp.familyGifts.${call}`), `缺少 familyGifts.${call} 接线`);
+  }
+  assert.ok(js.includes("auth.ensureLogin()"), "要拿 me.family.code 当家庭码");
+  assert.ok(js.includes("familyGiftsSeeded"), "空列表靠标记区分，不能盲目补种子");
   assert.ok(
-    js.includes("catalog.updateGift(oldMeta, this._formEditId, item)"),
-    "编辑走 updateGift"
+    !js.includes("patchChildMeta(this.data.childUserId, { gifts:"),
+    "礼物绝不能再写回 child meta"
   );
-  assert.ok(js.includes("catalog.addGift(oldMeta, item)"), "新增走 addGift");
-  assert.ok(js.includes("formEditing: false"), "新增时重置编辑态");
-  // 编辑同样不许直接写 stars
-  assert.ok(js.includes("api.dp.patchChildMeta(this.data.childUserId, { gifts: meta.gifts })"));
+  assert.ok(js.includes("catalog.updateGift(oldList,"), "编辑按家庭列表更新");
+  assert.ok(js.includes("catalog.addGift(oldList,"), "新增按家庭列表追加");
+});
+
+test("SQL 守卫：family_gifts 双唯一 + 家庭 RLS + 只 INSERT 迁移，不动孩子源数据", () => {
+  const sql = readFileSync(new URL("../../scripts/mp_family_gifts.sql", import.meta.url), "utf8");
+  for (const piece of [
+    "CREATE TABLE IF NOT EXISTS public.family_gifts",
+    "UNIQUE (family_code, gift_id)",
+    "UNIQUE (family_code, name_key)",
+    "CREATE POLICY family_gifts_owner",
+    "CREATE POLICY family_gifts_family",
+    "ON CONFLICT DO NOTHING",
+    "former_ids",
+  ]) {
+    assert.ok(sql.includes(piece), `SQL 缺少 ${piece}`);
+  }
+  assert.ok(!sql.includes("UPDATE public.child_users"), "迁移不得改孩子 meta");
+  assert.ok(!sql.includes("DELETE FROM public.child_users"), "迁移不得删孩子数据");
 });

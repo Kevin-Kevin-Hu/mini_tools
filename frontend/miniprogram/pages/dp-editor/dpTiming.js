@@ -12,13 +12,17 @@ const TICK_MS = 30000; // 进行中每 30 秒刷新一次已用时长，不做�
 // 生成任务列表视图：不再算自动排程，只把计时状态翻成 WXML 能直接绑定的字段。
 // goalTitles 是 goal_id → 目标名 的映射：任务卡上显示「🎯 应用题突破」，
 // 让孩子知道这条任务在推进哪个目标（这是目标系统唯一被日常感知到的出口）。
-function decorate(tasks, now, goalTitles) {
+function decorate(tasks, now, goalTitles, subjectFilters) {
   const titles = goalTitles || {};
+  const filters = logic.normalizeSubjectFilters(subjectFilters);
   const view = tasks.map((t, i) => {
     const card = timing.cardOf(t, now);
     return {
       ...t,
       ...card,
+      // 用 hidden 而不是过滤数组：data-i 必须与 this.data.tasks 的下标一一对应，
+      // 否则卡片上的编辑/删除/拖动会把操作打到别的任务上。
+      hiddenBySubject: !logic.matchesSubjectFilters(t, filters),
       kindLabel: logic.KIND_LABEL[t.kind] || "任务",
       durMin: Math.max(0, Number(t.duration_min) || 0),
       catCls: CAT_CLASS[t.category] || "cat-study",
@@ -35,11 +39,17 @@ function decorate(tasks, now, goalTitles) {
 }
 
 // 统计卡：预计时长 / 实际用时 两个口径，转成数组（WXML 不支持中文键路径）
+// 科目列由 logic.SUBJECTS 动态生成（加科目不用改这里）；
+// 「未分类」= 没选科目 / 脏数据的任务，有量才显示。
 function statsOf(tasks, now) {
   const est = logic.subjectMinutes(tasks);
   const act = logic.subjectActualMinutes(tasks, now);
-  const keys = ["语文", "数学", "英语"];
-  const rows = keys.map((k) => ({ key: k, label: k, est: est[k] || 0, actual: act[k] || 0 }));
+  const rows = logic.SUBJECTS.map((k) => ({
+    key: k,
+    label: k,
+    est: est[k] || 0,
+    actual: act[k] || 0,
+  }));
   if ((est["未分类"] || 0) > 0 || (act["未分类"] || 0) > 0) {
     rows.push({
       key: "未分类",
@@ -58,14 +68,23 @@ function statsOf(tasks, now) {
 function refresh(page) {
   const now = store.stamp();
   const tasks = page.data.tasks || [];
-  const view = decorate(tasks, now, page._goalTitles);
+  const filters = logic.normalizeSubjectFilters(page.data.subjectFilters);
+  const view = decorate(tasks, now, page._goalTitles, filters);
   const stats = statsOf(tasks, now);
+  const visible = view.filter((v) => !v.hiddenBySubject).length;
   // 日期条 ✓ 要读当天的任务：把当前快照同步进缓存，否则勾完不即时更新
   const plan = page.data.plan || {};
   if (page._plansByDate && plan.plan_date && page._plansByDate[plan.plan_date]) {
     page._plansByDate[plan.plan_date].tasks = tasks;
   }
-  page.setData({ view, now, ...stats });
+  page.setData({
+    view,
+    now,
+    ...stats,
+    subjectFilters: filters,
+    subjectFilterChips: logic.subjectFilterOptions(tasks, filters),
+    filterEmpty: tasks.length > 0 && visible === 0,
+  });
   // 任务状态/数量一变，日期条上的 ✓ 与打点要跟着变（拖动、增删、保存都走这里）
   header.renderWeek(page);
 }
@@ -89,7 +108,7 @@ function apply(page, index, action, patch) {
   page.applyStarEvent({
     eventId: ledger.eventIdOf(t.tid, ev),
     childId: page.data.userId,
-    planId: page.data.planId,
+    planId: page.data.planId, // 延后改造后 planId 即日期串，applyStarEvent 用它作 p_plan_date
     tid: t.tid,
     task: r.task,
     delta: r.starDelta || 0,

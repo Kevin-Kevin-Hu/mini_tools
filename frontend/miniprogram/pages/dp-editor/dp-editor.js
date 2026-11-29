@@ -14,8 +14,9 @@ const copy = require("./dpCopy");
 const tm = require("./dpTiming");
 const sheet = require("./dpSheet");
 const ledger = require("../../utils/starLedger");
+const activeChild = require("../../utils/activeChild");
 const tree = require("../../utils/goalTree");
-const { SUBJECTS, CATEGORIES, DEFAULT_REWARD, blankTask } = logic;
+const { CATEGORIES, DEFAULT_REWARD, blankTask } = logic;
 
 Page({
   data: {
@@ -30,14 +31,16 @@ Page({
     common: [],
     saveState: "saved",
     now: 0,
-    // 常用任务管理
+    // 常用任务管理（模板的新增/编辑复用任务浮层）
     showCommon: false,
-    commonTitle: "",
-    commonDur: 30,
     // 拖动排序
     dragging: -1,
     // 科目标签 / 分类 / 奖励
-    subjects: SUBJECTS,
+    // 科目 chips 随浮层草稿走（sheet.subjectChips）；下面这组是任务列表上方的筛选按钮。
+    // 单选开关：空数组 = 不过滤，点按钮选中（自动取消上一个）/再点取消。
+    subjectFilters: [],
+    subjectFilterChips: [],
+    filterEmpty: false,
     subjectStatsList: [],
     actualTotal: 0,
     categories: CATEGORIES,
@@ -62,6 +65,7 @@ Page({
     copyDate: "",
     // 编辑浮层：sheetIsNew=true 时只是未确认的新建草稿，tasks 里还没有它
     sheetOpen: false,
+    sheetMode: "task", // task=当天任务 / common=常用任务模板
     sheetIsNew: false,
     sheetIndex: -1,
     sheet: {},
@@ -76,7 +80,16 @@ Page({
   },
 
   onLoad(query) {
-    this.setData({ planId: query.planId, userName: decodeURIComponent(query.user || "") });
+    this.setData({
+      planId: query.planId, // planId 即日期串 YYYY-MM-DD
+      userId: query.uid || "",
+      userName: decodeURIComponent(query.user || ""),
+    });
+    // 全局当前孩子：任何页面切孩子都广播到这里，统一走 onActiveChildChange
+    // （先排空写队列再整页重建，绝不把旧孩子的任务写到新孩子名下）
+    this._offChild = activeChild.subscribe((uid) =>
+      header.onActiveChildChange(this, uid)
+    );
     this.load();
   },
 
@@ -85,7 +98,7 @@ Page({
     // 否则会把「空」当成用户的意思写回去（历史事故：任务全被清掉）。
     this._tasksLoaded = false;
     try {
-      const d = await api.dp.plan(this.data.planId);
+      const d = await api.dp.plan(this.data.userId, this.data.planId);
       this.setData({
         loading: false,
         plan: d.plan,
@@ -120,7 +133,7 @@ Page({
     if (this._writeChain) await this._writeChain.catch(() => {});
     this._tasksLoaded = false; // 切页期间任何保存请求都被 persist/persistOrder 拦下
     try {
-      const d = await api.dp.plan(planId);
+      const d = await api.dp.plan(this.data.userId, planId);
       this.setData({
         switching: false,
         planId,
@@ -215,14 +228,15 @@ Page({
   },
 
   // ---------- 头部 ----------
-  onPickUser(e) {
-    header.switchUser(this, e.detail.value);
+  // child-chip 的切换事件：只写全局，换页由广播回调统一处理
+  onChildSwitch(e) {
+    if (e && e.detail && e.detail.uid) activeChild.set(e.detail.uid);
   },
   switchDay(e) {
     header.switchDay(this, e.currentTarget.dataset.date);
   },
   onAvaTap() {
-    header.avaTap(this);
+    header.toggleAvaPick(this);
   },
   onStarTap() {
     header.openGifts(this);
@@ -258,6 +272,14 @@ Page({
   }, // 兼容尚未迁移完的调用点
 
   // ---------- 任务列表交互 ----------
+  // 列表上方的科目按钮是单选开关：点一个自动取消上一个，点当前已选的才取消。
+  // 只切显示，不改数据、不落库；下标仍与 tasks 一致。
+  onSubjectFilter(e) {
+    const s = e.currentTarget.dataset.s;
+    const next = logic.toggleSubjectFilter(this.data.subjectFilters, s);
+    this.setData({ subjectFilters: next });
+    this.refresh();
+  },
   onCardBtn(e) {
     tm.onCardBtn(this, e);
   },
@@ -371,17 +393,11 @@ Page({
   },
 
   // ---------- 常用任务管理 ----------
-  onCommonTitle(e) {
-    commonPanel.onTitleInput(this, e);
-  },
-  onCommonTitleBlur(e) {
-    commonPanel.onTitleBlur(this, e);
-  },
-  onCommonDur(e) {
-    commonPanel.onDur(this, e);
-  },
   addCommonTask() {
     return commonPanel.add(this);
+  },
+  editCommonTask(e) {
+    return commonPanel.edit(this, e);
   },
   delCommonTask(e) {
     return commonPanel.remove(this, e);
@@ -414,7 +430,7 @@ Page({
       // 执行时重读，避免队列里排了旧快照
       const cur = this.data.tasks[index];
       if (!cur) return;
-      await api.dp.saveTask(this.data.planId, { ...cur, ord: index });
+      await api.dp.saveTask(this.data.userId, this.data.planId, { ...cur, ord: index });
       this.setData({ saveState: "saved" });
     });
   },
@@ -424,7 +440,7 @@ Page({
     if (!this._tasksLoaded) return;
     return this.enqueueWrite(async () => {
       const tasks = (this.data.tasks || []).map((t, i) => ({ ...t, ord: i }));
-      await api.dp.saveTasks(this.data.planId, tasks);
+      await api.dp.saveTasks(this.data.userId, this.data.planId, tasks);
       this.setData({ saveState: "saved" });
     });
   },
@@ -432,6 +448,10 @@ Page({
   onUnload() {
     stars.stopTimers(this);
     tm.stopTimers(this);
+    if (this._offChild) {
+      this._offChild();
+      this._offChild = null;
+    }
     // 每条编辑在操作时已经即时落库，卸载时不再兜底写。
   },
   onHide() {

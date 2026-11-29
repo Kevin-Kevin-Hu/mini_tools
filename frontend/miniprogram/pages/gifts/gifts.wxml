@@ -1,13 +1,11 @@
 <view wx:if="{{loading}}" class="hint pad">加载中…</view>
 <view wx:elif="{{error}}" class="hint pad">出错：{{error}}</view>
 <block wx:else>
-  <!-- 头部：孩子 + 星星总数 -->
+  <!-- 头部：child-chip（头像+名称统一组件）+ 星星总数 -->
   <view class="card head">
-    <view class="avatar">👤</view>
-    <view class="grow">
-      <view class="cname">{{childName || '孩子'}}</view>
-      <view class="cstars">⭐ {{stars}} 颗星</view>
-    </view>
+    <child-chip />
+    <view class="grow"></view>
+    <view class="cstars">⭐ {{stars}} 颗星</view>
   </view>
 
   <!-- 心愿单入口：想要 / 已得到 一目了然 -->

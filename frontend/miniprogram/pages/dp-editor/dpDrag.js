@@ -17,7 +17,11 @@ function captureRects(page) {
     .in(page)
     .selectAll(".task")
     .boundingClientRect((rects) => {
-      page._rects = (rects || []).map((r) => ({ top: r.top, bottom: r.bottom }));
+      // 科目筛选用 hidden 隐藏卡片，被隐藏的节点高度为 0。
+      // 保留原始下标 index：拖动只能在可见卡片间交换，隐藏卡片不能被拖走。
+      page._rects = (rects || [])
+        .map((r, i) => ({ top: r.top, bottom: r.bottom, height: r.height || 0, index: i }))
+        .filter((r) => r.height > 0);
     })
     .exec();
 }
@@ -27,8 +31,9 @@ function move(page, e) {
   const y = e.touches[0].clientY;
   let target = -1;
   for (let j = 0; j < page._rects.length; j++) {
-    if (y >= page._rects[j].top && y <= page._rects[j].bottom) {
-      target = j;
+    const r = page._rects[j];
+    if (y >= r.top && y <= r.bottom) {
+      target = r.index;
       break;
     }
   }

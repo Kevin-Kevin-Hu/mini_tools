@@ -52,8 +52,10 @@ function removeRow(page, e) {
   page.setData({ drafts: drafts.length ? drafts : [blankRow()] });
 }
 
+// 科目：选填项。没有「不设」按钮——再点一次已选科目就清空（归「未分类」）。
 function pickSubj(page, e) {
-  page.setData({ subj: e.currentTarget.dataset.s || "语文" });
+  const next = logic.toggleSubject(page.data.subj, e.currentTarget.dataset.s);
+  page.setData({ subj: next, subjChips: logic.subjectChips(next) });
 }
 
 async function submit(page) {

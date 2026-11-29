@@ -1,6 +1,7 @@
 // 我的：微信登录状态 + 家庭（新建/加入/家庭码复制/成员/退出）+ 昵称 + 孩子账户管理
 const api = require("../../utils/api");
 const auth = require("../../utils/auth");
+const activeChild = require("../../utils/activeChild");
 const { checkNickname } = require("../../utils/nickname");
 
 Page({
@@ -99,7 +100,8 @@ Page({
 
   goChildHome(e) {
     const id = e.currentTarget.dataset.id;
-    if (id) wx.setStorageSync("dp_last_child", id);
+    // 点某个孩子进主页 = 切换全局当前孩子，后续页面都默认是 TA
+    if (id) activeChild.set(id);
     wx.navigateTo({
       url: `/pages/child-home/child-home${id ? `?uid=${encodeURIComponent(id)}` : ""}`,
     });
@@ -126,10 +128,8 @@ Page({
       })
     );
     if (!ok) return;
-    // 删掉的若是「上次用的孩子」，清掉缓存，首页下次自动落到剩下的第一个
-    if (wx.getStorageSync && wx.getStorageSync("dp_last_child") === id) {
-      wx.removeStorageSync("dp_last_child");
-    }
+    // 删掉的若是「当前孩子」，清掉全局状态，下次 pick 自动落到剩下的第一个
+    if (activeChild.get() === id) activeChild.remove();
     await this.runChild(() => api.dp.deleteUser(id));
   },
 

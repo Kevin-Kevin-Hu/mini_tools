@@ -51,7 +51,7 @@ async function confirmCopy(page) {
   }
   // 每条编辑在操作时已即时落库，数据库就是最新状态，copyPlan 直接读即可。
   try {
-    await api.dp.copyPlan(page.data.planId, date);
+    await api.dp.copyPlan(page.data.userId, page.data.planId, date);
     page.setData({ showCopy: false });
     wx.showToast({ title: `已复制到 ${date}`, icon: "success" });
   } catch (e) {

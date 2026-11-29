@@ -6,16 +6,13 @@
   <!-- 头部：孩子头像 + 星星 + 日期条 + 工具行（单页模式，不再吸顶） -->
   <view class="card hd">
     <view class="hd-row">
-      <view class="ava" hover-class="ava-hover" bind:tap="onAvaTap" bind:longpress="onAvaLongpress">
-        <text class="ava-emoji">{{childAvatar}}</text>
-        <view class="ava-edit">✎</view>
-      </view>
-      <picker class="hd-pick" mode="selector" range="{{users}}" range-key="name" bindchange="onPickUser">
-        <view class="hd-name">
-          <text>{{childName || '宝贝'}}</text>
-          <text class="hd-caret">▾</text>
-        </view>
-      </picker>
+      <!-- 头像+名称统一组件：点击进孩子主页，▾ 切孩子（全局广播），长按换头像 -->
+      <child-chip
+        class="hd-chip"
+        avatarEditable="{{true}}"
+        bind:switch="onChildSwitch"
+        bind:avalongpress="onAvaLongpress"
+      />
       <view class="grow"></view>
       <view class="starchip" hover-class="starchip-hover" bind:tap="onStarTap"><text class="sp-ico">⭐</text>{{stars}}</view>
     </view>
@@ -103,15 +100,36 @@
     <view wx:if="{{saveState === 'error'}}" class="save error">保存失败，请检查网络后重试</view>
   </view>
 
+  <!-- 任务列表上方的科目切换：只切显示，不改任务数据 / 下标 -->
+  <view wx:if="{{view.length > 0}}" class="subject-filter">
+    <view class="sf-label">科目</view>
+    <scroll-view class="sf-scroll" scroll-x show-scrollbar="{{false}}">
+      <view class="sf-inner">
+        <view
+          wx:for="{{subjectFilterChips}}"
+          wx:key="v"
+          class="sf-chip {{item.on ? 'on' : ''}}"
+          data-s="{{item.v}}"
+          hover-class="sf-chip-hover"
+          bind:tap="onSubjectFilter"
+        >{{item.label}}<text class="sf-count">{{item.count}}</text></view>
+      </view>
+    </scroll-view>
+  </view>
+
   <!-- 任务列表：长按把手拖动排序，点卡片弹编辑浮层 -->
   <view wx:if="{{view.length === 0}}" class="card hint">
     还没有任务，点下面的「＋ 添加任务」开始安排吧。
+  </view>
+  <view wx:elif="{{filterEmpty}}" class="card hint">
+    今天没有选中的科目任务，再点一次按钮取消选中即可看全部。
   </view>
 
   <view
     wx:for="{{view}}"
     wx:key="tid"
     id="task-{{index}}"
+    hidden="{{item.hiddenBySubject}}"
     class="task {{'k-' + item.kind}} {{item.isDone ? 'done' : ''}} {{item.isRunning ? 'running' : ''}} {{dragging === index ? 'dragging' : ''}}"
   >
     <view class="task-body" data-i="{{index}}" bind:tap="openSheet">
@@ -178,15 +196,15 @@
     </block>
     <view wx:if="{{showCommon}}" class="manage">
       <view wx:for="{{common}}" wx:key="id" class="mg-row">
-        <text class="mg-name">{{item.title}}</text>
+        <text class="mg-name">{{item.icon}} {{item.title}}</text>
         <text class="mg-dur">{{item.duration_min}} 分钟</text>
-        <view class="grow"></view>
-        <button class="btn mini danger" data-i="{{index}}" bind:tap="delCommonTask">删除</button>
+        <view class="mg-acts">
+          <view class="act" hover-class="act-hover" data-i="{{index}}" bind:tap="editCommonTask">编辑</view>
+          <view class="act danger" hover-class="act-hover" data-i="{{index}}" bind:tap="delCommonTask">删除</view>
+        </view>
       </view>
       <view class="mg-add">
-        <input class="in grow" placeholder="常用任务标题" value="{{commonTitle}}" bindinput="onCommonTitle" bind:blur="onCommonTitleBlur" />
-        <stepper value="{{commonDur}}" min="{{5}}" step="{{5}}" unit="分钟" bind:change="onCommonDur" />
-        <button class="btn mini" bind:tap="addCommonTask">＋添加</button>
+        <button class="btn mini" bind:tap="addCommonTask">＋ 添加常用任务</button>
       </view>
     </view>
   </view>
@@ -210,13 +228,13 @@
   <view class="sheet-mask" wx:if="{{sheetOpen}}" bind:tap="closeSheet">
     <view class="sheet" catch:tap="noop">
       <view class="sheet-head">
-        <text class="sh-title">{{sheetIsNew ? '添加任务' : '编辑任务'}}</text>
+        <text class="sh-title">{{sheetMode === 'common' ? (sheetIsNew ? '添加常用任务' : '编辑常用任务') : (sheetIsNew ? '添加任务' : '编辑任务')}}</text>
         <text class="sh-close" bind:tap="closeSheet">取消</text>
       </view>
 
       <scroll-view class="sheet-body" scroll-y>
         <!-- 计时信息 + 撤销 / 补录：新建任务还没开始过，不展示 -->
-        <view class="tm-box" wx:if="{{!sheetIsNew}}">
+        <view class="tm-box" wx:if="{{!sheetIsNew && sheetMode !== 'common'}}">
           <view class="tm-row">
             <text class="tm-status tm-{{sheetTiming.statusCls}}">{{sheetTiming.statusLabel}}</text>
             <text class="tm-actual">{{sheetTiming.actualText}}</text>
@@ -276,17 +294,18 @@
           <stepper label="预计时长" value="{{sheet.duration_min}}" min="{{5}}" step="{{5}}" unit="分钟" quick="{{[15, 30, 45, 60, 90]}}" bind:change="onSheetDuration" />
         </view>
         <view class="ctl" wx:if="{{sheet.kind === 'task'}}">
-          <view class="lbl" style="margin-bottom:0">科目</view>
-          <view class="seg3">
+          <view class="lbl" style="margin-bottom:0">科目（选填）</view>
+          <view class="chips">
             <view
-              wx:for="{{subjects}}"
+              wx:for="{{sheet.subjectChips}}"
               wx:for-item="s"
-              wx:key="*this"
-              class="seg3-btn {{sheet.subject === s ? 'on' : ''}}"
-              data-s="{{s}}"
+              wx:key="v"
+              class="s-chip {{s.on ? 'on' : ''}}"
+              data-s="{{s.v}}"
               catch:tap="onSheetSubject"
-            >{{s}}</view>
+            >{{s.label}}</view>
           </view>
+          <view class="tip">再点一次已选科目即可取消；不选就不计入任何科目统计。</view>
         </view>
         <view class="ctl">
           <stepper label="完成得星" value="{{sheet.reward}}" min="{{0}}" step="{{1}}" unit="颗" quick="{{[1, 2, 3, 5, 10]}}" bind:change="onSheetReward" />
@@ -304,8 +323,8 @@
             >{{c}}</view>
           </view>
         </view>
-        <!-- 所属目标：挂上去之后完成这条任务，目标进度会自动往上走 -->
-        <view class="ctl" wx:if="{{sheet.kind === 'task'}}">
+        <!-- 所属目标：挂上去之后完成这条任务，目标进度会自动往上走；模板不关联目标 -->
+        <view class="ctl" wx:if="{{sheet.kind === 'task' && sheetMode !== 'common'}}">
           <view class="lbl" style="margin-bottom:0">所属目标</view>
           <picker mode="selector" range="{{sheetGoalOptions}}" range-key="text" bindchange="onGoalPick">
             <view class="goal-pick">
@@ -314,8 +333,8 @@
           </picker>
         </view>
 
-        <!-- 复制/插入/移动/删除只对已存在的任务有意义；新建态先保存才能操作 -->
-        <view class="row task-acts" wx:if="{{!sheetIsNew}}">
+        <!-- 复制/插入/移动/删除只对已存在的当天任务有意义；模板在列表里编辑/删除 -->
+        <view class="row task-acts" wx:if="{{!sheetIsNew && sheetMode !== 'common'}}">
           <view class="act" hover-class="act-hover" data-i="{{sheetIndex}}" catch:tap="sheetDup">复制</view>
           <view class="act" hover-class="act-hover" data-i="{{sheetIndex}}" catch:tap="sheetInsert">插入</view>
           <view class="act" hover-class="act-hover" data-i="{{sheetIndex}}" data-dir="-1" catch:tap="sheetMove">上移</view>
@@ -323,6 +342,7 @@
           <view wx:if="{{sheetTiming.canPostpone}}" class="act" hover-class="act-hover" data-i="{{sheetIndex}}" catch:tap="sheetPostpone">延后1天</view>
           <view class="act danger" hover-class="act-hover" data-i="{{sheetIndex}}" catch:tap="sheetRemove">删除</view>
         </view>
+        <view wx:if="{{sheetMode === 'common'}}" class="tip">保存后，点「＋常用任务」插入当天时会自动带入以上设置。</view>
       </scroll-view>
 
       <view class="sheet-foot">
