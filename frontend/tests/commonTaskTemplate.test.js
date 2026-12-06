@@ -213,6 +213,7 @@ test("保存新模板：写 common_tasks 全套字段，不碰 tasks / 积分", 
   assert.equal(await sheet.save(p), true);
   const insert = db.calls.filter((c) => c.op === "insert")[0];
   assert.deepEqual(plain(insert.body), {
+    child_user_id: "u-1",
     title: "跳绳",
     detail: "",
     duration_min: 30,
@@ -222,6 +223,7 @@ test("保存新模板：写 common_tasks 全套字段，不碰 tasks / 积分", 
     icon: "⚽",
     reward: 0,
     category: "兴趣",
+    goal_id: "",
   });
   assert.equal(p.data.common.length, 1);
   assert.equal(p.data.common[0].id, "new-1");
@@ -277,4 +279,86 @@ test("空标题拒绝保存模板；WXML 不再有只填名字的简易表单", 
   for (const field of ["subject", "icon", "reward", "category"]) {
     assert.ok(apiSrc.includes(`body.${field}`), `${field} 会写库`);
   }
+});
+
+// ---- 孩子级别 + 目标关联 + 自定义图标（2026-12-06）----
+
+test("孩子级隔离：commonTasks 按 child_user_id 过滤；无 uid 不发请求", async () => {
+  const calls = [];
+  const db = {
+    from(t) {
+      calls.push(["from", t]);
+      return db;
+    },
+    select() {
+      return db;
+    },
+    eq(k, v) {
+      calls.push(["eq", k, v]);
+      return db;
+    },
+    order() {
+      return Promise.resolve({ data: [], error: null });
+    },
+  };
+  const api = load("utils/api.js", { cloud: { cloud: { database: db } } });
+  await api.dp.commonTasks("child-A");
+  assert.deepEqual(
+    calls.filter((c) => c[0] === "eq"),
+    [["eq", "child_user_id", "child-A"]],
+    "只查当前孩子的模板"
+  );
+  calls.length = 0;
+  await api.dp.commonTasks("");
+  assert.equal(calls.length, 0, "无 uid 直接返回空，绝不退化成查全部");
+});
+
+test("模板目标关联：fromCommon 带入 goal_id，commonToTask 不再清空", () => {
+  const t = logic.fromCommon({ title: "晨读", goal_id: "goal-9", icon: "📖" });
+  assert.equal(t.goal_id, "goal-9", "插入当天任务自动带上模板关联的目标");
+  const { sheet } = fixture();
+  const p = makePage();
+  p._sheet = t;
+  p.data.sheetGoalOptions = [
+    { id: "", text: "不关联" },
+    { id: "goal-9", text: "阅读 20 次" },
+  ];
+  sheet.onGoalPick(p, { detail: { value: 1 } });
+  assert.equal(p._sheet.goal_id, "goal-9", "模板浮层里可切换目标（common 模式不再拦截）");
+});
+
+test("自定义图标：按码点截断 1~4 个，emoji 代理对不被劈开，去换行", () => {
+  assert.equal(logic.normalizeCustomIcon("  🏃‍♂️  "), "🏃‍♂️");
+  assert.equal(logic.normalizeCustomIcon("abcde"), "abcd", "超过 4 码点截断");
+  assert.equal(logic.normalizeCustomIcon("a\nb\tc"), "abc", "换行/制表去掉");
+  assert.equal(logic.normalizeCustomIcon("   "), "", "空白返回空");
+
+  const { sheet } = fixture();
+  const p = makePage();
+  sheet.addCommonAndOpen(p);
+  sheet.onCustomIconInput(p, { detail: { value: "🎯" } });
+  assert.equal(sheet.commitCustomIcon(p), true);
+  assert.equal(p._sheet.icon, "🎯", "自定义图标写进草稿，保存时随模板落库");
+  assert.equal(p.data.avaGridOpen, false, "提交后关闭面板");
+});
+
+test("模板列表加载：无 uid 清空且不查库", async () => {
+  const { panel } = fixture();
+  const p = makePage();
+  p.data.userId = "";
+  await panel.load(p);
+  assert.equal(p.data.common.length, 0);
+});
+
+test("WXML 接线：目标选择器放开 common 模式 + 自定义图标输入已接", () => {
+  const editor = src("pages/dp-editor/dp-editor.wxml");
+  assert.ok(
+    editor.includes("wx:if=\"{{sheet.kind === 'task'}}\""),
+    "目标选择器只按 kind 判断，不再排除模板模式"
+  );
+  assert.ok(editor.includes('bindinput="onCustomIconInput"'), "自定义图标输入接线");
+  assert.ok(editor.includes('bindconfirm="commitCustomIcon"'), "确定按钮接线");
+  const sheetSrc = src("pages/dp-editor/dpSheet.js");
+  assert.ok(sheetSrc.includes("child_user_id:"), "模板保存带当前孩子 uid");
+  assert.ok(sheetSrc.includes("goal_id:"), "模板保存带目标关联");
 });

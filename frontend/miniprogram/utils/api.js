@@ -13,11 +13,13 @@ function fail(error) {
   return new Error(error.message || (error.code ? String(error.code) : "请求失败"));
 }
 
-// 常用任务模板与每日任务共用同一套编辑字段，落库时也只写这 9 列。
-// 0 是合法的星星数（任务不结算积分），所以不能用 || 给默认值。
+// 常用任务模板与每日任务共用同一套编辑字段。
+// child_user_id 是孩子级别归属：只在有值时写，避免更新老模板时把归属清空。
+// goal_id 允许空串（取消关联）；0 是合法星星数，不能用 || 给默认值。
 function commonTaskBody(b) {
   const body = b || {};
   return {
+    ...(body.child_user_id ? { child_user_id: String(body.child_user_id) } : {}),
     title: String(body.title || "").trim(),
     detail: body.detail || "",
     duration_min: Math.max(0, Number(body.duration_min) || 0),
@@ -27,6 +29,7 @@ function commonTaskBody(b) {
     icon: body.icon || "🌟",
     reward: Math.max(0, Number(body.reward) || 0),
     category: body.category || "学习",
+    goal_id: String(body.goal_id || ""),
   };
 }
 
@@ -385,10 +388,13 @@ const dp = {
     });
   },
   // 常用任务
-  async commonTasks() {
+  // 模板是孩子级别的：没有 uid 时返回空，绝不退化成「查全部」串孩子
+  async commonTasks(uid) {
+    if (!uid) return [];
     const { data, error } = await cloud.database
       .from("common_tasks")
       .select("*")
+      .eq("child_user_id", uid)
       .order("created_at", { ascending: true });
     if (error) throw fail(error);
     return data || [];

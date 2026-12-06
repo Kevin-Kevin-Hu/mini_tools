@@ -267,6 +267,19 @@
             bind:tap="pickAva"
           >{{item.ic}}</view>
         </view>
+        <view wx:if="{{avaGridOpen}}" class="ava-custom">
+          <input
+            class="ava-custom-in"
+            placeholder="自定义 1~4 字/emoji"
+            bindinput="onCustomIconInput"
+            bind:blur="commitCustomIcon"
+            confirm-type="done"
+            bindconfirm="commitCustomIcon"
+            adjust-position="{{true}}"
+            cursor-spacing="24"
+          />
+          <view class="act" hover-class="act-hover" bind:tap="commitCustomIcon">使用</view>
+        </view>
 
         <view class="lbl">任务名称（必填）</view>
         <input
@@ -323,8 +336,8 @@
             >{{c}}</view>
           </view>
         </view>
-        <!-- 所属目标：挂上去之后完成这条任务，目标进度会自动往上走；模板不关联目标 -->
-        <view class="ctl" wx:if="{{sheet.kind === 'task' && sheetMode !== 'common'}}">
+        <!-- 所属目标：任务完成后进度自动上卷；模板预关联后，插入的任务自动带上 -->
+        <view class="ctl" wx:if="{{sheet.kind === 'task'}}">
           <view class="lbl" style="margin-bottom:0">所属目标</view>
           <picker mode="selector" range="{{sheetGoalOptions}}" range-key="text" bindchange="onGoalPick">
             <view class="goal-pick">

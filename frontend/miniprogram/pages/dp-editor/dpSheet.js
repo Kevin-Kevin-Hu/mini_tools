@@ -68,12 +68,14 @@ function isCommonSheet(page) {
 
 function commonToTask(c) {
   const t = logic.fromCommon(c || {});
-  // 模板没有目标 / 计时事件，保持空白即可；icon/subject/reward/category 由 fromCommon 带入
-  return { ...t, goal_id: null, events: [] };
+  // 模板没有计时事件；goal_id / icon / subject / reward / category 由 fromCommon 带入
+  return { ...t, events: [] };
 }
 
-function commonPayload(t) {
+// child_user_id 取页面当前孩子，绝不写进 _sheet 草稿（避免改孩子时串号）。
+function commonPayload(page, t) {
   return {
+    child_user_id: (page && page.data.userId) || "",
     title: String((t && t.title) || "").trim(),
     detail: (t && t.detail) || "",
     duration_min: Math.max(0, Number((t && t.duration_min) || 0) || 0),
@@ -83,6 +85,7 @@ function commonPayload(t) {
     icon: (t && t.icon) || "🌟",
     reward: Math.max(0, Number((t && t.reward) || 0) || 0),
     category: logic.CATEGORIES.indexOf((t && t.category) || "") >= 0 ? t.category : "学习",
+    goal_id: (t && t.goal_id) || "",
   };
 }
 
@@ -90,7 +93,6 @@ function commonPayload(t) {
 // 目标一多整个选择器就点不开了（微信会静默失败）。
 // 选中值 0 是「不关联」，其余按 sheetGoalOptions 的顺序取 id。
 function onGoalPick(page, e) {
-  if (isCommonSheet(page)) return;
   const opts = page.data.sheetGoalOptions || [];
   const hit = opts[Number(e.detail.value)];
   if (!hit) return;
@@ -287,7 +289,7 @@ function addCommonAndOpen(page) {
 
 // 模板保存：先校验标题，再 upsert common_tasks；不碰 tasks、不碰积分账本。
 async function saveCommon(page) {
-  const payload = commonPayload(page._sheet);
+  const payload = commonPayload(page, page._sheet);
   if (!payload.title) {
     wx.showToast({ title: "请填写任务名称", icon: "none" });
     return false;
@@ -383,6 +385,20 @@ function pickAva(page, e) {
     avaGridOpen: false,
   });
 }
+
+// 自定义图标：输入只写草稿不 setData（保住 IME），blur / 点确定才提交；
+// 码点截断的纯逻辑在 dailyPlanLogic.normalizeCustomIcon。
+function onCustomIconInput(page, e) {
+  page._customIconDraft = e.detail.value;
+}
+function commitCustomIcon(page) {
+  const icon = logic.normalizeCustomIcon(page._customIconDraft);
+  page._customIconDraft = "";
+  if (!icon) return false;
+  patch(page, "icon", icon);
+  page.setData({ avaGridOpen: false });
+  return true;
+}
 function undoStart(page) {
   if (isCommonSheet(page)) return;
   tm.apply(page, page.data.sheetIndex, timing.ACTION.UNDO_START);
@@ -469,6 +485,8 @@ module.exports = {
   onReward,
   toggleAvaGrid,
   pickAva,
+  onCustomIconInput,
+  commitCustomIcon,
   onGoalPick,
   undoStart,
   undoFinish,

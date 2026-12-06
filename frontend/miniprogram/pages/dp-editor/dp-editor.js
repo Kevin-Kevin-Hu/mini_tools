@@ -330,6 +330,12 @@ Page({
   pickAva(e) {
     sheet.pickAva(this, e);
   },
+  onCustomIconInput(e) {
+    sheet.onCustomIconInput(this, e);
+  },
+  commitCustomIcon() {
+    sheet.commitCustomIcon(this);
+  },
   sheetDup(e) {
     sheet.dup(this, e);
   },

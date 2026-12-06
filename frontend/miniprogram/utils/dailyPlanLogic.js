@@ -53,6 +53,12 @@ function avatarOf(icon) {
   return AVATARS.filter((a) => a.icon === icon)[0] || { icon: "🌟", bg: "#fff4d6" };
 }
 
+// 自定义任务图标：按码点截断（emoji 代理对不能被劈开），去换行/制表，限 1~4 个码点。
+function normalizeCustomIcon(raw) {
+  const s = String(raw || "").replace(/[\r\n\t]/g, "").trim();
+  return Array.from(s).slice(0, 4).join("");
+}
+
 // 头像选择面板的数据：预置头像 + 当前选中标记（WXML 不方便写比较表达式，统一预算好）
 function avatarOptions(icon) {
   const cur = icon || "🌟";
@@ -211,6 +217,8 @@ function fromCommon(c) {
     // 0 是合法的「不给星星」，不能让 || 把它换成默认值
     reward: c.reward === 0 ? 0 : Number(c.reward) || DEFAULT_REWARD,
     icon: c.icon || defaultIconFor(subj),
+    // 模板可预关联目标；插入当天任务时带上，完成即推进目标进度。空串视为不关联。
+    goal_id: c.goal_id || null,
     duration_min: c.duration_min || 30,
     rest_after_min: c.kind === "task" ? DEFAULT_REST : 0,
     is_preset: 0,
@@ -395,6 +403,7 @@ module.exports = {
   AVATARS,
   avatarOf,
   avatarOptions,
+  normalizeCustomIcon,
   CHILD_AVATARS,
   childAvatarOf,
   defaultIconFor,

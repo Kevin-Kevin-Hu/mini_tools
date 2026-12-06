@@ -127,8 +127,8 @@ test("编辑浮层键盘避让：用原生 adjust-position，不用 scroll-into-
   const wxml = src("pages/dp-editor/dp-editor.wxml");
   assert.equal(
     (wxml.match(/adjust-position="{{true}}"/g) || []).length,
-    2,
-    "任务名 + 详情两个输入框都要交给微信原生避让键盘"
+    3,
+    "任务名 + 详情 + 自定义图标三个输入框都要交给微信原生避让键盘"
   );
   assert.ok(!wxml.includes('adjust-position="{{false}}"'), "不能关掉原生避让");
   assert.ok(!wxml.includes("scroll-into-view"), "禁止用 scroll-into-view：会把浮层滚出视口");

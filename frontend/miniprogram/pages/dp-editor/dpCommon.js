@@ -12,13 +12,20 @@ function normalize(c) {
     icon: c.icon || "🌟",
     reward: c.reward === undefined || c.reward === null ? 1 : c.reward,
     category: c.category || "学习",
+    goal_id: c.goal_id || "",
   };
 }
 
 // 拉常用任务列表（失败不阻塞任务编辑）
 async function load(page) {
+  const uid = page.data.userId;
+  // 没有明确孩子就清空列表，绝不调用 api（api 侧无 uid 会返回空，这里再兜一层）
+  if (!uid) {
+    page.setData({ common: [] });
+    return;
+  }
   try {
-    const common = await api.dp.commonTasks(page.data.userId || (page.data.plan || {}).user_id);
+    const common = await api.dp.commonTasks(uid);
     page.setData({ common: (common || []).map(normalize) });
   } catch (_e) {
     /* 忽略 */

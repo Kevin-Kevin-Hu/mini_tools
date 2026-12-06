@@ -1380,6 +1380,35 @@
 .ava-grid-opt.on {
   border-color: #2f6fed;
 }
+.ava-custom {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  margin: -6rpx 0 18rpx;
+  padding: 8rpx 12rpx;
+  background: #f7f9ff;
+  border-radius: 16rpx;
+}
+.ava-custom-in {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 72rpx;
+  padding: 0 18rpx;
+  background: #fff;
+  border: 1rpx solid #e3e8f0;
+  border-radius: 12rpx;
+  font-size: 28rpx;
+  line-height: 72rpx;
+}
+.ava-custom .act {
+  flex: 0 0 auto;
+  padding: 0 26rpx;
+  height: 72rpx;
+  line-height: 72rpx;
+  color: #2f6fed;
+  font-size: 28rpx;
+  font-weight: 700;
+}
 
 /* 浮层里的计时信息条 */
 .tm-box {

@@ -10,7 +10,8 @@
 //      分母 = target_count（>0）否则「当前关联任务数」
 //      —— 固定分母是为了让习惯型目标（每天新增任务）的进度不漂移，
 //         同时也堵住「删掉没做的任务 → 分母变小 → 进度虚涨」的漏洞
-//   3) 都没有：manual_pct（家长手动拖）
+//   3) 都没任务：manual_pct（家长手动拖）。manual 模式残留在已拆任务的目标上时，
+//      一律以任务为准 —— 否则早期拖过滑块的目标会把真实进度永久压成 0%（2026-12-02 修复）
 //
 // 权重是**相对整数**（UI 限定 1~10），不要求凑 100；显示时归一化成占比。
 //
@@ -53,12 +54,16 @@ function leafPct(goal, stats) {
   if (!goal) return 0;
   if (goal.status === "done") return 100;
   const manual = clamp(Math.round(num(goal.manual_pct, 0)), 0, 100);
-  if (goal.progress_mode === "manual") return manual;
+  const total = num(stats && stats.total, 0);
+  const done = num(stats && stats.done, 0);
+  // 手动进度只在「还没拆任务」时才有意义。一旦挂了任务，真实完成数优先，
+  // 否则旧数据里残留的 progress_mode=manual 会把任务进度永久压成 manual_pct（常见是 0%）。
+  if (goal.progress_mode === "manual" && total <= 0) return manual;
   const target = Math.max(0, Math.round(num(goal.target_count, 0)));
-  const denom = target > 0 ? target : stats.total;
+  const denom = target > 0 ? target : total;
   if (denom <= 0) return manual;
   // done 可能超过 target（任务拆多了）：按 100% 封顶，不显示 120%
-  return clamp(Math.round((stats.done / denom) * 100), 0, 100);
+  return clamp(Math.round((done / denom) * 100), 0, 100);
 }
 
 // 父目标进度：子目标按权重加权；archived 的子目标不参与
@@ -156,8 +161,10 @@ function staleDays(goal, tasks, today) {
 function progressText(goal, stats) {
   if (!goal) return "0%";
   const target = Math.max(0, Math.round(num(goal.target_count, 0)));
-  if (target > 0 && goal.progress_mode !== "manual") {
-    return `${Math.min(stats.done, target)}/${target} 次`;
+  const total = num(stats && stats.total, 0);
+  // 与 leafPct 同一条规则：有任务就用次数显示，残留的 manual 模式不挡路
+  if (target > 0 && (goal.progress_mode !== "manual" || total > 0)) {
+    return `${Math.min(num(stats && stats.done, 0), target)}/${target} 次`;
   }
   return `${Math.round(num(goal.pct, 0))}%`;
 }

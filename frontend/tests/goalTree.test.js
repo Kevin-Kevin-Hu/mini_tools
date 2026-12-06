@@ -43,9 +43,23 @@ test("leafPct：任务数超过预设次数时封顶 100%", () => {
   assert.equal(T.leafPct(goal, { total: 5, done: 5 }), 100);
 });
 
-test("leafPct：manual 模式与无任务兜底", () => {
+test("leafPct：manual 只在没任务时兜底，有任务一律按任务算", () => {
+  // 2026-12-02 修复：早期拖过手动滑块的目标，progress_mode=manual 会残留在
+  // 后来才拆了任务的目标上，把真实进度永久压成 manual_pct（常见是 0%）。
   assert.equal(
     T.leafPct({ status: "active", progress_mode: "manual", manual_pct: 40 }, { total: 3, done: 3 }),
+    100
+  );
+  assert.equal(
+    T.leafPct(
+      { status: "active", progress_mode: "manual", manual_pct: 0, target_count: 20 },
+      { total: 2, done: 1 }
+    ),
+    5
+  );
+  // 没任务时 manual 仍然有效
+  assert.equal(
+    T.leafPct({ status: "active", progress_mode: "manual", manual_pct: 40 }, { total: 0, done: 0 }),
     40
   );
   assert.equal(
@@ -59,6 +73,32 @@ test("leafPct：manual 模式与无任务兜底", () => {
   );
   // 脏数据不能算出 NaN
   assert.equal(T.leafPct({ status: "active", manual_pct: "abc" }, { total: 0, done: 0 }), 0);
+});
+
+test("buildTree：manual 残留 + 已完成任务 → 进度按真实完成数（2026-12-02 截图回归）", () => {
+  const goals = [
+    {
+      id: "g",
+      parent_id: null,
+      title: "读完《和大人一起读》上",
+      status: "active",
+      progress_mode: "manual",
+      manual_pct: 0,
+      target_count: 20,
+      start_date: "2026-11-29",
+      due_date: "2027-01-29",
+    },
+  ];
+  // 12-01 已完成、12-02 未开始——正是截图里的场景
+  const tasks = [
+    task({ tid: "1", goal_id: "g", plan_date: "2026-12-01", status: "done" }),
+    task({ tid: "2", goal_id: "g", plan_date: "2026-12-02", status: "pending" }),
+  ];
+  const roots = T.buildTree(goals, tasks, "2026-12-02");
+  assert.equal(roots[0].pct, 5); // 1/20
+  assert.equal(roots[0].pctText, "1/20 次"); // 不再是 "0%"
+  assert.equal(roots[0].doneCount, 1);
+  assert.equal(roots[0].taskCount, 2);
 });
 
 test("weightedPct：5:3:2 加权得 61", () => {
@@ -279,6 +319,19 @@ test("progressText：习惯型显示次数而不是百分比", () => {
   assert.equal(
     T.progressText({ target_count: 3, progress_mode: "auto", pct: 100 }, { total: 5, done: 5 }),
     "3/3 次"
+  );
+  // 残留 manual 模式但有任务：仍按次数显示（2026-12-02 修复）
+  assert.equal(
+    T.progressText(
+      { target_count: 20, progress_mode: "manual", manual_pct: 0, pct: 5 },
+      { total: 2, done: 1 }
+    ),
+    "1/20 次"
+  );
+  // 没任务时 manual 仍显示百分比
+  assert.equal(
+    T.progressText({ target_count: 0, progress_mode: "manual", pct: 40 }, { total: 0, done: 0 }),
+    "40%"
   );
 });
 
