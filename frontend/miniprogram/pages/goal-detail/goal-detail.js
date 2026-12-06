@@ -55,6 +55,9 @@ Page({
     // 绑定/更换勋章：目录来自 meta.medals，未初始化时用预设兜底（不改数据）
     medalList: [],
     showMedalPicker: false,
+    // 图标选择：候选与任务图标同一套（dailyPlanLogic.AVATARS），点头像即展开
+    showIconPicker: false,
+    iconOptions: [],
     parentName: "",
     parentOptions: [],
     hasParent: false,
@@ -226,6 +229,36 @@ Page({
   },
   clearMedal() {
     medalOps.clear(this);
+  },
+
+  // ---- 图标 ----
+  toggleIconPicker() {
+    const show = !this.data.showIconPicker;
+    const g = this.data.goal;
+    this.setData({
+      showIconPicker: show,
+      iconOptions: show && g ? logic.avatarOptions(g.icon) : [],
+    });
+  },
+  closeIconPicker() {
+    this.setData({ showIconPicker: false });
+  },
+  pickIcon(e) {
+    const ic = e.currentTarget.dataset.ic;
+    if (!ic) return;
+    this.setData({ showIconPicker: false });
+    this.saveField({ icon: ic });
+  },
+  // 自定义图标：与任务编辑浮层同款交互——输入只写草稿（保住 IME），blur / 确定才提交
+  onCustomIconInput(e) {
+    this._customIconDraft = e.detail.value;
+  },
+  commitCustomIcon() {
+    const ic = logic.normalizeCustomIcon(this._customIconDraft);
+    this._customIconDraft = "";
+    if (!ic) return;
+    this.setData({ showIconPicker: false });
+    this.saveField({ icon: ic });
   },
 
   gotoTask(e) {

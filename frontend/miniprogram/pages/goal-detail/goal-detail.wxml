@@ -4,7 +4,7 @@
   <!-- 头部：名称 / 进度 / 日期 / 计划次数 -->
   <view class="card head">
     <view class="h-row">
-      <view class="h-icon">{{goal.icon}}</view>
+      <view class="h-icon" hover-class="act-hover" bind:tap="toggleIconPicker">{{goal.icon}}</view>
       <view class="h-main">
         <view class="h-title" bind:tap="editTitle">{{goal.title}}<text class="pen"> ✎</text></view>
         <view class="h-meta">
@@ -29,6 +29,31 @@
       <picker mode="selector" range="{{parentOptions}}" range-key="text" bindchange="onMoveParent">
         <view class="tool">↳ {{hasParent ? parentName : '一级目标'}}</view>
       </picker>
+    </view>
+    <!-- 图标选择：复用勋章 picker 的样式与交互（点一下即换） -->
+    <view wx:if="{{showIconPicker}}" class="medal-picker" catch:tap="noop">
+      <view class="picker-t">换个图标（点一下即换）</view>
+      <view class="medal-chips">
+        <view
+          wx:for="{{iconOptions}}"
+          wx:key="ic"
+          class="medal-chip {{item.on ? 'on' : ''}}"
+          data-ic="{{item.ic}}"
+        catch:tap="pickIcon"
+      >{{item.ic}}</view>
+      </view>
+      <view class="icon-custom">
+        <input
+          class="inp"
+          placeholder="自定义 1~4 字/emoji"
+          bindinput="onCustomIconInput"
+          bind:blur="commitCustomIcon"
+          confirm-type="done"
+          bindconfirm="commitCustomIcon"
+        />
+        <view class="act" hover-class="act-hover" bind:tap="commitCustomIcon">使用</view>
+      </view>
+      <view class="picker-x" hover-class="act-hover" catch:tap="closeIconPicker">收起</view>
     </view>
     <!-- shareText 是「在父目标里占多少」，所以判断的是有没有父目标，不是有没有子目标 -->
     <view wx:if="{{hasParent && goal.shareText}}" class="h-share">

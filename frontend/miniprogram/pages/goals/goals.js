@@ -12,6 +12,13 @@ const goMedal = require("./goMedal");
 // 新目标默认图标：按序轮换，避免全是同一个 🎯
 const ICONS = ["🎯", "📚", "🔢", "🏃", "🎹", "🎨", "🌱", "🏆"];
 
+// 图标候选：任务图标同一套 AVATARS；自定义图标不在预置列表里时补一个选中项
+function iconOptionsWith(ic) {
+  const opts = logic.avatarOptions(ic);
+  if (!opts.some((o) => o.ic === ic)) opts.unshift({ ic, on: true });
+  return opts;
+}
+
 Page({
   data: {
     loading: true,
@@ -34,6 +41,9 @@ Page({
     newTitle: "",
     newDate: "",
     newCount: 0,
+    // 图标候选与任务图标同一套（dailyPlanLogic.AVATARS），默认按序轮换占位
+    newIcon: "",
+    newIconOptions: [],
     countOptions: goalCount.options(0),
     // 新建目标时可绑定的勋章（预设 + 自定义，来自 meta.medals）
     medalList: [],
@@ -151,6 +161,12 @@ Page({
   },
 
   toggleNew() {
+    const opening = !this.data.showNew;
+    if (opening) {
+      // 默认沿用按序轮换当占位，用户可在「图标」一行里点选更换
+      const def = ICONS[this.data.roots.length % ICONS.length];
+      this.setData({ newIcon: def, newIconOptions: logic.avatarOptions(def) });
+    }
     this.setData({ showNew: !this.data.showNew });
   },
 
@@ -165,6 +181,24 @@ Page({
     const v = Number(e.currentTarget.dataset.v);
     const next = goalCount.pick(this.data.newCount, v);
     this.setData({ newCount: next, countOptions: goalCount.options(next) });
+  },
+
+  // ---- 新建目标时选图标（候选 = 任务图标同一套 AVATARS + 自定义）----
+  onNewIcon(e) {
+    const ic = e.currentTarget.dataset.ic;
+    if (!ic) return;
+    this.setData({ newIcon: ic, newIconOptions: iconOptionsWith(ic) });
+  },
+  // 自定义图标：输入只写草稿不 setData（保住 IME 组字），blur / 确定才提交；
+  // 码点截断复用 dailyPlanLogic.normalizeCustomIcon
+  onNewIconInput(e) {
+    this._newIconDraft = e.detail.value;
+  },
+  commitNewIcon() {
+    const ic = logic.normalizeCustomIcon(this._newIconDraft);
+    this._newIconDraft = "";
+    if (!ic) return;
+    this.setData({ newIcon: ic, newIconOptions: iconOptionsWith(ic) });
   },
 
   // ---- 新建目标时绑勋章 ----
@@ -193,7 +227,7 @@ Page({
         note: "",
         // 绑定的勋章（快照存 data.medal，不动表结构；领取与完成解绑，完成后手动领）
         data: medal ? { medal } : {},
-        icon: ICONS[this.data.roots.length % ICONS.length],
+        icon: this.data.newIcon || ICONS[this.data.roots.length % ICONS.length],
         parent_id: null,
         weight: 1,
         status: "active",

@@ -39,6 +39,27 @@
       >{{item.label}}</view>
     </view>
     <view class="cnt-hint">选了就按固定次数算进度，不会被每天新增的任务稀释；不限则按实际任务数算。</view>
+    <view class="lbl">图标</view>
+    <view class="medal-chips" catch:tap="noop">
+      <view
+        wx:for="{{newIconOptions}}"
+        wx:key="ic"
+        class="medal-chip {{item.on ? 'on' : ''}}"
+        data-ic="{{item.ic}}"
+        catch:tap="onNewIcon"
+      >{{item.ic}}</view>
+    </view>
+    <view class="icon-custom">
+      <input
+        class="inp"
+        placeholder="自定义 1~4 字/emoji"
+        bindinput="onNewIconInput"
+        bind:blur="commitNewIcon"
+        confirm-type="done"
+        bindconfirm="commitNewIcon"
+      />
+      <view class="act" hover-class="act-hover" bind:tap="commitNewIcon">使用</view>
+    </view>
     <view class="lbl">达成后可领哪枚勋章（选填）</view>
     <view class="medal-chips" catch:tap="noop">
       <view

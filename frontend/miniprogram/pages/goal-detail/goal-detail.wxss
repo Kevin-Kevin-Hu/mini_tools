@@ -515,6 +515,21 @@
   text-align: right;
 }
 
+/* ---------- 图标 picker：自定义输入 ---------- */
+.icon-custom {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  margin-top: 16rpx;
+}
+.icon-custom .inp {
+  flex: 1;
+  min-width: 0;
+}
+.icon-custom .act {
+  flex: 0 0 auto;
+}
+
 /* ---------- 底部 ---------- */
 .foot {
   padding: 20rpx 24rpx 60rpx;
