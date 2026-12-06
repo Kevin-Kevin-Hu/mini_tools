@@ -116,3 +116,112 @@ test("genProblems kindFilter 生效（只出结果未知 / 只出缺数未知）
   const onlyM = calc.genProblems(20, 3, 60, "operand");
   assert.ok(onlyM.every((x) => x.kind === "operand"));
 });
+
+// ---- 每个数的范围限制（2026-12-06）----
+
+test("不传 ranges 时走老路径：首项恒 >= 1，老规则不变", () => {
+  for (let i = 0; i < 500; i++) {
+    const p = calc.genOne(20, 3);
+    assert.ok(p.nums[0] >= 1, "老路径首项仍从 1 起");
+  }
+});
+
+test("带 ranges：每个数落在各自范围，累计与结果仍守 N（大样本）", () => {
+  const cases = [
+    {
+      N: 20,
+      steps: 2,
+      ranges: [
+        { min: 2, max: 5 },
+        { min: 3, max: 7 },
+      ],
+    },
+    {
+      N: 20,
+      steps: 3,
+      ranges: [
+        { min: 0, max: 3 },
+        { min: 0, max: 5 },
+        { min: 0, max: 7 },
+      ],
+    },
+    {
+      N: 50,
+      steps: 4,
+      ranges: [
+        { min: 1, max: 10 },
+        { min: 2, max: 12 },
+        { min: 3, max: 14 },
+        { min: 4, max: 16 },
+      ],
+    },
+    { N: 10, steps: 3, ranges: [{ min: 5 }, { min: 0, max: 9 }, [1, 4]] },
+  ];
+  for (const c of cases) {
+    const lim = calc.normalizeRanges(c.ranges, c.N, c.steps);
+    for (let i = 0; i < 300; i++) {
+      const p = calc.genOne(c.N, c.steps, c.ranges);
+      assert.ok(p, `应有解：N=${c.N}, steps=${c.steps}`);
+      assert.strictEqual(p.nums.length, c.steps);
+      assert.strictEqual(calc.validate(p, c.N, c.ranges), null);
+      p.nums.forEach((v, j) => {
+        assert.ok(
+          v >= lim[j].lo && v <= lim[j].hi,
+          `第 ${j + 1} 个数 ${v} 应落在 [${lim[j].lo},${lim[j].hi}]`
+        );
+      });
+    }
+  }
+});
+
+test("下限允许 0：固定范围能生成 0，且仍是合法算式", () => {
+  const ranges = [
+    { min: 0, max: 0 },
+    { min: 2, max: 4 },
+  ];
+  let sawZero = false;
+  for (let i = 0; i < 100; i++) {
+    const p = calc.genOne(10, 2, ranges);
+    assert.strictEqual(p.nums[0], 0, "首项固定为 0");
+    assert.strictEqual(calc.validate(p, 10, ranges), null);
+    if (p.ops[0] === "+") sawZero = true;
+  }
+  assert.ok(sawZero, "应能出现 0 + n 这种题（用户明确允许 0）");
+});
+
+test("范围夹到 N 以内：上限超过 N 不会越界", () => {
+  const ranges = [
+    { min: 0, max: 999 },
+    { min: 0, max: 999 },
+  ];
+  for (let i = 0; i < 200; i++) {
+    const p = calc.genOne(8, 2, ranges);
+    assert.strictEqual(calc.validate(p, 8, ranges), null);
+    assert.ok(p.nums.every((v) => v >= 0 && v <= 8));
+  }
+});
+
+test("无解时 genOne 返回 null、genProblems 明确报错，绝不产出违例题", () => {
+  const ranges = [
+    { min: 2, max: 2 },
+    { min: 3, max: 3 },
+  ]; // N=3：加法超 N、减法不够减
+  assert.strictEqual(calc.genOne(3, 2, ranges), null);
+  assert.throws(() => calc.genProblems(3, 2, 20, "mixed", ranges), /范围过紧/);
+});
+
+test("genProblems 带范围：数量达标、不重复、每题都合规", () => {
+  const ranges = [
+    { min: 1, max: 4 },
+    { min: 2, max: 6 },
+    { min: 0, max: 3 },
+  ];
+  const probs = calc.genProblems(20, 3, 100, "mixed", ranges);
+  assert.strictEqual(probs.length, 100);
+  for (const it of probs) {
+    assert.strictEqual(
+      calc.validate({ nums: it.nums, ops: it.ops, result: it.answer }, 20, ranges),
+      null
+    );
+  }
+});

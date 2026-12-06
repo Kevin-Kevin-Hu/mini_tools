@@ -50,6 +50,53 @@
   margin-top: 12rpx;
 }
 
+/* 每个数的范围限制 */
+.range-box {
+  background: #fafbfe;
+  border: 1rpx solid #e3e8f0;
+  border-radius: 14rpx;
+  padding: 18rpx 20rpx;
+  box-sizing: border-box;
+}
+.range-row {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  margin-bottom: 12rpx;
+}
+.range-row:last-of-type {
+  margin-bottom: 0;
+}
+.range-idx {
+  width: 132rpx;
+  flex: 0 0 132rpx;
+  font-size: 26rpx;
+  color: #44506a;
+}
+.range-in {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  height: 64rpx;
+  padding: 0 16rpx;
+  background: #fff;
+  border: 1rpx solid #dbe5fb;
+  border-radius: 10rpx;
+  box-sizing: border-box;
+}
+.range-input {
+  flex: 1;
+  min-width: 0;
+  font-size: 28rpx;
+  color: #1a2233;
+}
+.range-sep {
+  flex: 0 0 auto;
+  font-size: 26rpx;
+  color: #7a8499;
+}
+
 /* 顶部抬头预览（与打印一致） */
 .pv-hdr {
   display: flex;

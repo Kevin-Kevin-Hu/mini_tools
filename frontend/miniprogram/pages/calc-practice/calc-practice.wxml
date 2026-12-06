@@ -16,6 +16,25 @@
     <view class="hint">示例：{{example}}</view>
   </view>
 
+  <view class="field row">
+    <view class="lbl">每个数的范围限制</view>
+    <view class="grow"></view>
+    <switch checked="{{rangeEnabled}}" bindchange="onRangeToggle" color="#2f6fed" />
+  </view>
+  <view class="field range-box" wx:if="{{rangeEnabled}}">
+    <view class="range-row" wx:for="{{rangeRows}}" wx:key="index">
+      <view class="range-idx">第 {{index + 1}} 个数</view>
+      <view class="range-in">
+        <input class="range-input" type="number" value="{{item.min}}" data-i="{{index}}" data-field="min" bindinput="onRangeInput" />
+      </view>
+      <view class="range-sep">～</view>
+      <view class="range-in">
+        <input class="range-input" type="number" value="{{item.max}}" data-i="{{index}}" data-field="max" bindinput="onRangeInput" />
+      </view>
+    </view>
+    <view class="hint">每个数各自限制在填写的上下限内（下限可填 0），同时所有数与计算结果仍保证在 N 以内。范围过紧时会自动换运算，实在无解会提示放宽或调大 N。</view>
+  </view>
+
   <view class="field">
     <view class="lbl">题型结构</view>
     <view class="seg">

@@ -1,5 +1,6 @@
 // 计算练习题：设置（N / 步骤 / 数量 / 答案）→ 生成 → 预览 → 导出 PDF / 图片
 const calc = require("../../utils/calcLogic");
+const calcRanges = require("../../utils/calcRanges");
 const calcSheet = require("../../utils/calcSheet");
 const pdfMaker = require("../../utils/pdfMaker");
 
@@ -18,6 +19,8 @@ Page({
     kindFilter: "mixed",
     count: 100,
     withAnswer: false,
+    rangeEnabled: true, // 每个数的范围限制：默认开（默认 [1,N] 与老规则等价）
+    rangeRows: [],
     example: "",
     copies: 1,
     sheets: [],
@@ -25,17 +28,40 @@ Page({
   },
 
   onLoad() {
+    this.setData({ rangeRows: calcRanges.defaultRows(this.data.N, this.data.steps) });
     this.refreshExample();
   },
 
   onNChange(e) {
-    this.setData({ N: e.detail.value });
+    const N = e.detail.value;
+    this.setData({ N, rangeRows: calcRanges.syncRowsToN(this.data.rangeRows, N) });
     this.refreshExample();
   },
   onStepTap(e) {
     const idx = Number(e.currentTarget.dataset.index);
-    this.setData({ steps: STEP_OPTIONS[idx], stepIndex: idx });
+    const steps = STEP_OPTIONS[idx];
+    this.setData({
+      steps,
+      stepIndex: idx,
+      rangeRows: calcRanges.resizeRows(this.data.rangeRows, steps, this.data.N),
+    });
     this.refreshExample();
+  },
+  onRangeToggle(e) {
+    this.setData({ rangeEnabled: e.detail.value });
+    this.refreshExample();
+  },
+  onRangeInput(e) {
+    const i = Number(e.currentTarget.dataset.i);
+    const field = e.currentTarget.dataset.field;
+    const rows = calcRanges.setRowField(this.data.rangeRows, i, field, e.detail.value);
+    this.setData({ rangeRows: rows });
+    this.refreshExample();
+  },
+  // 关闭开关 = 不传 ranges，生成层原样走老路径
+  activeRanges() {
+    if (!this.data.rangeEnabled) return undefined;
+    return calcRanges.rowsToRanges(this.data.rangeRows, this.data.N);
   },
   onKindTap(e) {
     const idx = Number(e.currentTarget.dataset.index);
@@ -53,9 +79,13 @@ Page({
     this.setData({ withAnswer: e.detail.value });
   },
 
-  // 实时示例：让用户一眼确认「步骤」与「题型结构」的含义
+  // 实时示例：让用户一眼确认「步骤」「题型结构」「每个数范围」的含义
   refreshExample() {
-    const p = calc.genOne(this.data.N, this.data.steps);
+    const p = calc.genOne(this.data.N, this.data.steps, this.activeRanges());
+    if (!p) {
+      this.setData({ example: "范围过紧，请放宽或调大 N" });
+      return;
+    }
     const bi = calc.randInt(0, p.nums.length - 1);
     const e1 = `${calc.toExpr(p)} = ?`; // 结果未知
     const e2 = `${calc.toExprBlanked(p, bi)} = ${p.result}`; // 缺数未知
@@ -64,9 +94,15 @@ Page({
 
   generate() {
     const { N, steps, count, kindFilter, copies } = this.data;
+    const ranges = this.activeRanges();
     const sheets = [];
-    for (let k = 0; k < copies; k++) {
-      sheets.push({ problems: calc.genProblems(N, steps, count, kindFilter) });
+    try {
+      for (let k = 0; k < copies; k++) {
+        sheets.push({ problems: calc.genProblems(N, steps, count, kindFilter, ranges) });
+      }
+    } catch (err) {
+      this.toast((err && err.message) || "范围过紧，请放宽或调大 N");
+      return;
     }
     this.setData({ sheets, problems: sheets.length ? sheets[0].problems : [] });
     wx.showToast({ title: `已生成 ${sheets.length} 份 · 每份 ${count} 题`, icon: "none" });
