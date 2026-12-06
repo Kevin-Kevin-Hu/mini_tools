@@ -30,9 +30,16 @@
   <view wx:else class="card">
     <view class="row">
       <view class="h2" style="margin-bottom:0">{{me.family.name}}</view>
+      <!-- 会员等级徽章：家庭维度，一开全家用；点进去看会员说明与权益对比 -->
+      <view wx:if="{{membershipBadge}}" class="lv-badge {{membershipBadge.level}}" bind:tap="openMembership">
+        <text class="lv-icon">{{membershipBadge.icon}}</text>
+        <text>{{membershipBadge.name}}</text>
+      </view>
       <view class="grow"></view>
+      <view wx:if="{{isFamilyOwner}}" class="mini-btn" bind:tap="addMembership">添加会员</view>
       <view class="mini-btn" bind:tap="renameFamily">改名</view>
     </view>
+    <view wx:if="{{membershipBadge && membershipBadge.sub}}" class="hint">{{membershipBadge.sub}}</view>
 
     <!-- 家庭码：可复制 -->
     <view class="code-box">

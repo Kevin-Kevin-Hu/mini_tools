@@ -77,6 +77,28 @@
   font-size: 24rpx;
 }
 
+/* 会员等级徽章（家庭信息旁） */
+.lv-badge {
+  display: flex;
+  align-items: center;
+  gap: 6rpx;
+  border-radius: 24rpx;
+  padding: 6rpx 18rpx;
+  font-size: 24rpx;
+  font-weight: 600;
+  background: #f2f4f8;
+  color: #7a8499;
+  flex: 0 0 auto;
+}
+.lv-badge.diamond {
+  background: linear-gradient(135deg, #e8ecff 0%, #f7e9ff 100%);
+  color: #7a5cf0;
+  border: 1rpx solid #d9ccff;
+}
+.lv-icon {
+  font-size: 26rpx;
+}
+
 /* 孩子账户行 */
 .child-row {
   display: flex;

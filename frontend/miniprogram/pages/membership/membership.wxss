@@ -1,0 +1,74 @@
+.row {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+}
+.grow {
+  flex: 1;
+}
+
+/* 当前等级卡 */
+.big-icon {
+  width: 96rpx;
+  height: 96rpx;
+  border-radius: 24rpx;
+  background: #f7f9ff;
+  border: 1rpx solid #d5e2fc;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 52rpx;
+  flex: 0 0 auto;
+}
+.lv-name {
+  font-size: 36rpx;
+  font-weight: 800;
+}
+
+/* 权益对比表 */
+.tbl {
+  margin-top: 16rpx;
+}
+.thead {
+  padding: 10rpx 0;
+  border-bottom: 1rpx solid #e3e8f0;
+}
+.trow {
+  padding: 16rpx 0;
+  border-bottom: 1rpx solid #f2f4f8;
+}
+.t-name {
+  flex: 1;
+  font-size: 28rpx;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  min-width: 0;
+}
+.t-icon {
+  font-size: 30rpx;
+}
+.t-period {
+  font-size: 22rpx;
+  color: #7a8499;
+  font-weight: 400;
+}
+.t-col {
+  width: 150rpx;
+  text-align: center;
+  font-size: 28rpx;
+  flex: 0 0 auto;
+}
+.d-col {
+  color: #7a5cf0;
+  font-weight: 700;
+}
+
+/* 规则说明 */
+.rule {
+  font-size: 26rpx;
+  color: #55607a;
+  line-height: 1.7;
+  margin: 10rpx 0;
+}

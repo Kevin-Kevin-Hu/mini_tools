@@ -1,0 +1,42 @@
+<!-- 当前会员状态 -->
+<view class="card">
+  <view class="row">
+    <view class="big-icon">{{badge.icon}}</view>
+    <view class="grow">
+      <view class="lv-name">{{badge.name}}</view>
+      <view class="hint" wx:if="{{badge.sub}}">{{familyName}} · {{badge.sub}}</view>
+      <view class="hint" wx:else>{{familyName ? familyName + ' · ' : ''}}会员是家庭维度的，一人开通、全家共享</view>
+    </view>
+  </view>
+</view>
+
+<!-- 权益对比（数据来自服务端 quota_plans 配置表） -->
+<view class="card">
+  <view class="h2">会员权益对比</view>
+  <view wx:if="{{planRows.length}}" class="tbl">
+    <view class="thead row">
+      <view class="t-name">权益 / 周期</view>
+      <view class="t-col">免费会员</view>
+      <view class="t-col d-col">钻石会员</view>
+    </view>
+    <view wx:for="{{planRows}}" wx:key="name" class="trow row">
+      <view class="t-name">
+        <text class="t-icon">{{item.icon}}</text>
+        <text>{{item.name}}</text>
+        <text class="t-period">{{item.period}}</text>
+      </view>
+      <view class="t-col">{{item.free}}</view>
+      <view class="t-col d-col">{{item.diamond}}</view>
+    </view>
+  </view>
+  <view wx:if="{{loaded && !planRows.length}}" class="hint">权益配置暂时加载失败，稍后再试。</view>
+</view>
+
+<!-- 规则说明 -->
+<view class="card">
+  <view class="h2">规则说明</view>
+  <view class="rule">· 会员按家庭开通：一人是钻石会员，全家所有孩子共享权益与额度</view>
+  <view class="rule">· 额度只影响「新增」：新建任务、生成计算题、新建目标等会消耗额度；修改（改名、改时间、延后）不受影响</view>
+  <view class="rule">· 删除不退额度：删掉的任务/目标不会返还额度，额度按周期自动重置</view>
+  <view class="rule">· 会员到期后自动回到免费等级，下一个周期按免费额度发放</view>
+</view>

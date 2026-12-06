@@ -4,12 +4,16 @@ const auth = require("../../utils/auth");
 const activeChild = require("../../utils/activeChild");
 const { checkNickname } = require("../../utils/nickname");
 const guard = require("../../utils/accessGuard");
+const membership = require("../../utils/membership");
+const quotaApi = require("../../utils/quotaApi");
 
 Page({
   data: {
     me: null, // {user, family, members}
     busy: false,
     children: [], // 孩子用户（新建/改名/删除统一在这里管理）
+    membershipBadge: null, // 会员等级徽章（家庭维度，全家一致）
+    isFamilyOwner: false, // 家庭创建者才能手动添加会员（服务端再校验一次 role='owner'）
   },
 
   onShow() {
@@ -20,11 +24,64 @@ Page({
     try {
       const me = await auth.ensureLogin();
       this.setData({ me });
+      // 「添加会员」只给家庭创建者看；服务端 grant_membership 还有 role='owner' 一道门
+      const mine = (me.members || []).filter((m) => m.ownerId === me.user.id)[0];
+      this.setData({ isFamilyOwner: !!(mine && mine.role === "owner") });
       // 孩子列表按家庭共享（RLS），没加入家庭时查不到也不该查
-      if (me && me.family) await this.loadChildren();
+      if (me && me.family) {
+        await this.loadChildren();
+        await this.loadMembership();
+      }
     } catch (e) {
       wx.showToast({ title: e.message || "登录失败", icon: "none" });
     }
+  },
+
+  // 会员等级徽章：家庭维度，跟家庭信息放一起展示。
+  // 服务端未就绪/网络失败按免费会员兜底展示，不打扰页面。
+  async loadMembership() {
+    const fam = this.data.me && this.data.me.family;
+    if (!fam || !fam.code) return;
+    try {
+      const m = await quotaApi.membershipOf(fam.code);
+      this.setData({ membershipBadge: membership.badgeOf(m) });
+    } catch (_e) {
+      this.setData({ membershipBadge: membership.badgeOf(null) });
+    }
+  },
+
+  // 会员等级徽章 → 会员说明页（当前等级 + 权益对比 + 规则）
+  openMembership() {
+    wx.navigateTo({ url: "/pages/membership/membership" });
+  },
+
+  // 管理员「添加会员」：购买链路未建，先支持家庭 owner 手动开通/续期钻石会员。
+  // 服务端 grant_membership 校验调用者 role='owner'；续期从当前到期日顺延。
+  async addMembership() {
+    const fam = this.data.me && this.data.me.family;
+    if (!fam || !fam.code) return;
+    const days = await new Promise((r) =>
+      wx.showActionSheet({
+        itemList: ["试用 7 天", "1 个月（30 天）", "3 个月（90 天）", "1 年（365 天）"],
+        success: (x) => r([7, 30, 90, 365][x.tapIndex] || null),
+        fail: () => r(null),
+      })
+    );
+    if (!days) return;
+    const ok = await new Promise((r) =>
+      wx.showModal({
+        title: "添加会员",
+        content: `为本家庭开通钻石会员 ${days} 天？全家共享权益，时长从当前到期日顺延。`,
+        success: (x) => r(!!x.confirm),
+      })
+    );
+    if (!ok) return;
+    // ref 幂等键：同一次操作弱网重放不会重复顺延
+    const ref = `admin:${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    await this.run(async () => {
+      await quotaApi.grantMembership(fam.code, "diamond", days, "admin", ref);
+      wx.showToast({ title: "已开通钻石会员", icon: "success" });
+    });
   },
 
   async loadChildren() {
@@ -39,6 +96,7 @@ Page({
   async refresh() {
     const me = await auth.refreshMe();
     this.setData({ me });
+    await this.loadMembership();
   },
 
   copyCode() {

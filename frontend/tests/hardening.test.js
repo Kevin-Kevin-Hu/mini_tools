@@ -11,7 +11,14 @@ function src(rel) {
   return fs.readFileSync(path.join(ROOT, rel), "utf8");
 }
 
-const wxStub = { showToast: () => {} };
+const toasts = [];
+const quotaCalls = [];
+const wxStub = { showToast: (o) => toasts.push(o), showModal: () => {} };
+// quotaApi 打桩：分类逻辑本身在 membership.test.js 用真模块测，这里只验接线
+const quotaStub = {
+  isQuotaError: (m) => typeof m === "string" && m.indexOf("额度不足") === 0,
+  notifyQuotaError: (m) => quotaCalls.push(m),
+};
 
 // ---------- ① 写队列：失败重拉必须排在队列里被 await ----------
 function loadWriter(events, planImpl) {
@@ -29,6 +36,7 @@ function loadWriter(events, planImpl) {
     path.join(ROOT, "pages/dp-editor/dpWrite.js"),
     {
       "utils/api": apiStub,
+      "utils/quotaApi": quotaStub,
       "utils/taskEventStore": { hydrate: (id, tasks) => tasks || [] },
       dpHeader: { dateTextOf: (d) => d },
     },
@@ -117,6 +125,35 @@ test("过期响应（串页）：代号被覆盖后这份响应直接丢弃", ()
   const g2 = writer.beginLoad(p);
   assert.equal(writer.isStale(p, g1), true, "期间又切了一次，旧代号作废");
   assert.equal(writer.isStale(p, g2), false);
+});
+
+// ---------- ①b 额度不足的呈现：升级引导弹窗，不弹通用「保存失败」 ----------
+test("额度不足：写失败走升级引导，普通失败仍走通用 toast", async () => {
+  toasts.length = 0;
+  quotaCalls.length = 0;
+  const writer = loadWriter([]);
+  const p = page("2026-12-01");
+  await writer.enqueue(
+    p,
+    async () => {
+      throw new Error("额度不足：今日新建任务次数已用完（剩余 0），升级钻石会员每天 10 个");
+    },
+    true
+  );
+  assert.equal(quotaCalls.length, 1, "「额度不足：」前缀必须进升级引导");
+  assert.equal(toasts.length, 0, "重试解决不了额度问题，不弹通用保存失败 toast");
+
+  quotaCalls.length = 0;
+  toasts.length = 0;
+  await writer.enqueue(
+    p,
+    async () => {
+      throw new Error("网络断了");
+    },
+    false
+  );
+  assert.equal(quotaCalls.length, 0, "普通错误不进升级引导");
+  assert.equal(toasts.length, 1, "普通错误仍提示保存失败");
 });
 
 // ---------- ② 编辑页：切天 / 写失败都走同一套代号与重拉语义 ----------

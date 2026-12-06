@@ -16,6 +16,7 @@
 //    写失败时页面可能已经切了天。重拉用失败那一刻的 planId / uid 快照，
 //    且只在页面还停在那一天时才贴回页面，绝不覆盖别的天。
 const api = require("../../utils/api");
+const quotaApi = require("../../utils/quotaApi");
 const store = require("../../utils/taskEventStore");
 const header = require("./dpHeader");
 
@@ -62,11 +63,17 @@ function enqueue(page, job, reloadOnFail) {
   page._writing = (page._writing || 0) + 1;
   const chain = (page._writeChain || Promise.resolve())
     .then(job)
-    .catch(() => {
+    .catch((err) => {
       page.setData({ saveState: "error" });
-      wx.showToast({ title: "保存失败，请重试", icon: "none" });
+      // 额度不足（服务端写接口 RAISE「额度不足：…」）走升级引导弹窗，
+      // 不弹「保存失败请重试」——重试解决不了额度问题。
+      if (quotaApi.isQuotaError(err && err.message)) {
+        quotaApi.notifyQuotaError(err.message);
+      } else {
+        wx.showToast({ title: "保存失败，请重试", icon: "none" });
+      }
       if (!reloadOnFail) return null;
-      // 放回队列尾部并被 await：后面的写自动排在重拉之后，不会读到旧数据
+      // 放回队列尾部并被 await：后续写自动排在重拉之后，不会读到旧数据
       return reload(page, target);
     })
     .then(() => {

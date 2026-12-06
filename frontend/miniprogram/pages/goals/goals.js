@@ -7,6 +7,7 @@ const logic = require("../../utils/dailyPlanLogic");
 const tree = require("../../utils/goalTree");
 const goalCount = require("../../utils/goalCount");
 const medals = require("../../utils/medals");
+const quotaApi = require("../../utils/quotaApi");
 const goMedal = require("./goMedal");
 
 // 新目标默认图标：按序轮换，避免全是同一个 🎯
@@ -249,7 +250,13 @@ Page({
       await this.load(this.data.curUserId);
       wx.showToast({ title: "已创建", icon: "success" });
     } catch (e) {
-      wx.showToast({ title: e.message, icon: "none" });
+      // goals 由服务端 BEFORE INSERT 触发器扣额度（mp_quota_enforce.sql）：
+      // 「额度不足：…」错误弹升级引导，其余照常 toast
+      if (quotaApi.isQuotaError(e && e.message)) {
+        quotaApi.notifyQuotaError(e.message);
+      } else {
+        wx.showToast({ title: e.message, icon: "none" });
+      }
     } finally {
       this._saving = false;
     }
