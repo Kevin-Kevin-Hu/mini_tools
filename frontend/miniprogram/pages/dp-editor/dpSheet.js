@@ -13,15 +13,15 @@ const ledger = require("../../utils/starLedger");
 const postponeLib = require("../../utils/taskPostpone");
 
 // 浮层里要展示的计时信息（WXML 不做比较表达式，统一预算字段）
-function timingInfo(t, now) {
+function timingInfo(t, now, planDate) {
   const s = timing.normalizeStatus(t);
   const m = timing.elapsedMinutes(t, now);
-  const card = timing.cardOf(t, now);
+  const card = timing.cardOf(t, now, planDate);
   return {
     statusLabel: card.statusLabel,
     statusCls: card.actCls,
-    startText: t.started_at ? `${timing.fmtClock(t.started_at)} 开始` : "未记录开始时间",
-    finishText: t.finished_at ? `${timing.fmtClock(t.finished_at)} 完成` : "未记录完成时间",
+    startText: t.started_at ? `${timing.fmtStamp(t.started_at, planDate)} 开始` : "未记录开始时间",
+    finishText: t.finished_at ? `${timing.fmtStamp(t.finished_at, planDate)} 完成` : "未记录完成时间",
     actualText: m === null ? "未计时" : `实际用时 ${timing.fmtHm(m)}`,
     canUndoStart: s === timing.STATUS.RUNNING,
     canUndoFinish: s === timing.STATUS.DONE,
@@ -112,7 +112,7 @@ function openPanel(page, index) {
     sheetIsNew: false,
     sheetIndex: index,
     sheet: viewOf(page._sheet, page),
-    sheetTiming: timingInfo(t, store.stamp()),
+    sheetTiming: timingInfo(t, store.stamp(), (page.data.plan || {}).plan_date),
     avaGridOpen: false,
     avatarOptions: logic.avatarOptions(t.icon),
   });
@@ -145,7 +145,7 @@ function sync(page) {
   page._sheet = { ...t, events: (t.events || []).slice() };
   page.setData({
     sheet: viewOf(page._sheet, page),
-    sheetTiming: timingInfo(t, store.stamp()),
+    sheetTiming: timingInfo(t, store.stamp(), (page.data.plan || {}).plan_date),
   });
 }
 
@@ -240,7 +240,7 @@ function addAndOpen(page, task, at) {
     sheetIsNew: true,
     sheetIndex: -1,
     sheet: viewOf(t, page),
-    sheetTiming: timingInfo(t, store.stamp()),
+    sheetTiming: timingInfo(t, store.stamp(), (page.data.plan || {}).plan_date),
     avaGridOpen: false,
     avatarOptions: logic.avatarOptions(t.icon),
   });
@@ -455,7 +455,7 @@ async function postpone(page, e) {
     if (!cur || cur.tid !== t.tid) return;
     // 单事务 RPC：挪行失败/0 行必定抛错 → enqueueWrite 的 reloadOnFail 重拉云端，
     // 本地这条不会被移除（原子性由数据库保证，不靠前端先删后写）。
-    await api.dp.postponeTask(page.data.userId, today, cur.tid, tomorrow);
+    await api.dp.postponeTask(uid, today, cur.tid, tomorrow);
     closePanel(page);
     page.setData({ tasks: page.data.tasks.filter((x) => x.tid !== cur.tid) });
     page.refresh();

@@ -8,6 +8,8 @@
 //   撤销完成后再次完成：沿用原完成时间（last_finished_at），不产生新一轮计时。
 // 每次转换都追加一条事件，撤销不删历史；事件序列可重放校准状态。
 
+const dt = require("./datetime");
+
 const STATUS = { PENDING: "pending", RUNNING: "running", DONE: "done" };
 const ACTION = {
   START: "start",
@@ -204,6 +206,11 @@ function fmtClock(at) {
   return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
 
+// 跨天调整后要带月日：同一天仍只显示 HH:MM（老习惯不变）。
+function fmtStamp(at, planDate) {
+  return dt.fmtStamp(at, planDate);
+}
+
 // 预计时长文案：不足 1 小时显示分钟，超过显示「N 小时 M 分钟」。
 function fmtMinutes(min) {
   const m = Math.max(0, Math.round(Number(min) || 0));
@@ -234,7 +241,7 @@ function isStale(task, now) {
 //   开始后 → 单独一行「HH:MM 开始」，时长按「xx时xx分」；
 //   完成后 → 「HH:MM 开始 · HH:MM 结束」+「耗时 xx时xx分」，三个信息都要有。
 // 未计时完成不编造开始时刻。timeLineText 是时间行，空串表示 WXML 不渲染这一行。
-function cardOf(task, now) {
+function cardOf(task, now, planDate) {
   const s = normalizeStatus(task);
   const est = Math.max(0, Number(task && task.duration_min) || 0);
   const stale = isStale(task, now);
@@ -243,19 +250,21 @@ function cardOf(task, now) {
     const hasStart = !!task.started_at;
     const hasFinish = !!task.finished_at;
     const range =
-      hasStart && hasFinish ? `${fmtClock(task.started_at)}–${fmtClock(task.finished_at)}` : "";
+      hasStart && hasFinish
+        ? `${fmtStamp(task.started_at, planDate)}–${fmtStamp(task.finished_at, planDate)}`
+        : "";
     return {
       status: s,
       statusLabel: "已完成",
       detailText: m === null ? "未计时完成" : `耗时 ${fmtHm(m)}`,
       timeLineText:
         hasStart && hasFinish
-          ? `${fmtClock(task.started_at)} 开始 · ${fmtClock(task.finished_at)} 结束`
+          ? `${fmtStamp(task.started_at, planDate)} 开始 · ${fmtStamp(task.finished_at, planDate)} 结束`
           : hasFinish
-            ? `${fmtClock(task.finished_at)} 结束 · 未计时完成`
+            ? `${fmtStamp(task.finished_at, planDate)} 结束 · 未计时完成`
             : "未计时完成",
-      startText: hasStart ? `${fmtClock(task.started_at)} 开始` : "",
-      finishText: hasFinish ? `${fmtClock(task.finished_at)} 结束` : "",
+      startText: hasStart ? `${fmtStamp(task.started_at, planDate)} 开始` : "",
+      finishText: hasFinish ? `${fmtStamp(task.finished_at, planDate)} 结束` : "",
       rangeText: range,
       actLabel: "✓",
       actCls: "done",
@@ -266,7 +275,7 @@ function cardOf(task, now) {
   }
   if (s === STATUS.RUNNING) {
     const m = elapsedMinutes(task, now);
-    const startText = `${fmtClock(task.started_at)} 开始`;
+    const startText = `${fmtStamp(task.started_at, planDate)} 开始`;
     return {
       status: s,
       statusLabel: "进行中",
@@ -329,6 +338,7 @@ module.exports = {
   replay,
   elapsedMinutes,
   fmtClock,
+  fmtStamp,
   fmtMinutes,
   fmtHm,
   isStale,

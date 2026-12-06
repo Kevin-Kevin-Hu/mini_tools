@@ -5,6 +5,7 @@ const logic = require("../../utils/dailyPlanLogic");
 const activeChild = require("../../utils/activeChild");
 const medals = require("../../utils/medals");
 const home = require("../../utils/childHome");
+const guard = require("../../utils/accessGuard");
 
 Page({
   data: {
@@ -24,7 +25,10 @@ Page({
     this.setData({ today: logic.todayStr() });
     // 显式带 uid 的入口（「我的」孩子列表）= 切换全局当前孩子；
     // 不带参数的入口（child-chip 点击）读全局即可
-    if (q && q.uid) activeChild.set(decodeURIComponent(q.uid));
+    if (q && q.uid) {
+      const uid = guard.assertChildId(decodeURIComponent(q.uid));
+      activeChild.set(uid);
+    }
     this._offChild = activeChild.subscribe((uid) => this.onChildChanged(uid));
   },
 

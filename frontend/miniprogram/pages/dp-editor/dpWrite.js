@@ -1,0 +1,79 @@
+// 每日计划页的并发三件套：写入队列 / 失败重拉 / 过期响应丢弃。
+// 独立成文件的原因：dp-editor.js 已贴近 500 行硬上限，且这三件事必须共用同一套语义。
+//
+// ① 过期响应（串页）
+//    切天 / 换孩子都在改「当前是哪一天、哪个孩子」。先发的请求后回来时，
+//    它的响应会把页面覆盖回旧的那天（串页）。
+//    解法：每次开始拉数据领一个自增代号（generation）；await 回来后若代号已被
+//    覆盖，说明期间又切过，这份响应直接丢弃，绝不 setData。
+//
+// ② 失败重拉要入队
+//    写失败要重拉恢复一致，但重拉不能「发射后不管」：它若与后续写并发，
+//    可能读到写之前的旧数据，把界面盖回错误状态。所以重拉被塞回写队列尾部
+//    并被 await，后续写自动排在它后面。
+//
+// ③ 重拉认准「当时的那一天」
+//    写失败时页面可能已经切了天。重拉用失败那一刻的 planId / uid 快照，
+//    且只在页面还停在那一天时才贴回页面，绝不覆盖别的天。
+const api = require("../../utils/api");
+const store = require("../../utils/taskEventStore");
+const header = require("./dpHeader");
+
+// 领一个新代号
+function beginLoad(page) {
+  page._loadGen = (page._loadGen || 0) + 1;
+  return page._loadGen;
+}
+
+// 这次响应是不是已经过期（期间切了天 / 换了孩子）
+function isStale(page, gen) {
+  return gen !== page._loadGen;
+}
+
+// 定点重拉：只把「当时那一天」的任务重新读一遍贴回页面。
+// 不重拉头像 / 星星 / 常用任务（与任务无关，重拉只会闪一下）。
+async function reload(page, target) {
+  const planId = target && target.planId;
+  const userId = target && target.userId;
+  if (!planId || !userId) return;
+  // 页面已经切走：这份重拉对当前屏幕无意义，别去覆盖别的天
+  if (page.data.planId !== planId || page.data.userId !== userId) return;
+  const gen = beginLoad(page);
+  try {
+    const d = await api.dp.plan(userId, planId);
+    if (isStale(page, gen)) return; // 期间又切了，这份响应作废
+    page.setData({
+      plan: d.plan,
+      tasks: store.hydrate(d.plan.id, d.tasks),
+      userId: d.plan.user_id,
+      dateText: header.dateTextOf(d.plan.plan_date),
+    });
+    page.refresh();
+  } catch (_e) {
+    // 重拉也失败：保留本地状态，等下一次操作或用户重新进页面
+  }
+}
+
+// 写队列：job 串行执行；失败时按需重拉（重拉在队列内被 await）
+function enqueue(page, job, reloadOnFail) {
+  // 记住「这次写属于哪一天、哪个孩子」：失败重拉要按它来，
+  // 不能按重拉那一刻的页面状态（那时可能已经切了天）。
+  const target = { planId: page.data.planId, userId: page.data.userId };
+  page._writing = (page._writing || 0) + 1;
+  const chain = (page._writeChain || Promise.resolve())
+    .then(job)
+    .catch(() => {
+      page.setData({ saveState: "error" });
+      wx.showToast({ title: "保存失败，请重试", icon: "none" });
+      if (!reloadOnFail) return null;
+      // 放回队列尾部并被 await：后面的写自动排在重拉之后，不会读到旧数据
+      return reload(page, target);
+    })
+    .then(() => {
+      page._writing = Math.max(0, (page._writing || 1) - 1);
+    });
+  page._writeChain = chain;
+  return chain;
+}
+
+module.exports = { beginLoad, isStale, enqueue, reload };

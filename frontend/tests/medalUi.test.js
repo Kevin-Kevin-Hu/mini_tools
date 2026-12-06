@@ -20,7 +20,9 @@ test("创建目标页：勋章选择区 + 预设/自定义 + 写入 goals.data.m
   assert.match(js, /data: medal \? \{ medal \} : \{\}/, "勋章快照写进 goals.data.medal");
   const s = src("miniprogram/pages/goals/goMedal.js");
   assert.match(s, /seedMedals/, "预设作一次性种子");
-  assert.match(s, /addMedal/, "自定义勋章写进目录");
+  assert.match(s, /mutateMetaArray/, "勋章目录走原子数组变更（不整份覆盖 meta）");
+  assert.match(s, /"add"/, "自定义勋章按 id 幂等追加");
+  assert.ok(!s.includes("patchChildMeta"), "不许再用整份数组 patch 覆盖勋章目录");
 });
 
 test("目标列表卡片：从 data.medal 注入勋章名并显示", () => {

@@ -79,11 +79,11 @@ test("api.deleteTask 调 delete_task_item，一次只删一条", async () => {
     },
   };
   const api = loadReal(path.join(ROOT, "utils/api.js"), { cloud: cloudStub });
-  await api.dp.deleteTask("c1", "2026-11-29", "t1");
+  await api.dp.deleteTask("ff482865-c0d8-4f0b-9a0e-46e825dba539", "2026-11-29", "t1");
   assert.equal(calls.length, 1);
   assert.deepEqual(plain(calls[0]), [
     "delete_task_item",
-    { p_child_id: "c1", p_plan_date: "2026-11-29", p_tid: "t1" },
+    { p_child_id: "ff482865-c0d8-4f0b-9a0e-46e825dba539", p_plan_date: "2026-11-29", p_tid: "t1" },
   ]);
 });
 
@@ -100,10 +100,10 @@ test("api.saveTasks 传空数组也不报错（纯 upsert 语义，空列表是�
     },
   };
   const api = loadReal(path.join(ROOT, "utils/api.js"), { cloud: cloudStub });
-  await api.dp.saveTasks("c1", "2026-11-29", []);
+  await api.dp.saveTasks("ff482865-c0d8-4f0b-9a0e-46e825dba539", "2026-11-29", []);
   assert.deepEqual(plain(calls[0]), [
     "save_task_items",
-    { p_child_id: "c1", p_plan_date: "2026-11-29", p_items: [] },
+    { p_child_id: "ff482865-c0d8-4f0b-9a0e-46e825dba539", p_plan_date: "2026-11-29", p_items: [] },
   ]);
 });
 

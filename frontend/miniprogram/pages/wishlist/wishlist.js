@@ -3,6 +3,7 @@
 const api = require("../../utils/api");
 const activeChild = require("../../utils/activeChild");
 const wl = require("../../utils/wishlist");
+const guard = require("../../utils/accessGuard");
 
 Page({
   data: {
@@ -22,7 +23,7 @@ Page({
   onLoad(query) {
     // 显式带 childUserId 的入口 = 切换全局当前孩子；没带就读全局
     if (query && query.childUserId) {
-      activeChild.set(decodeURIComponent(query.childUserId));
+      activeChild.set(guard.assertChildId(decodeURIComponent(query.childUserId)));
     }
     // 别处切了孩子就重载（自己入口 set 先于订阅，不会广播到自己）
     this._offChild = activeChild.subscribe(() => this.load());
@@ -85,13 +86,18 @@ Page({
       })
     );
     if (!ok) return;
-    const wishes = (this._meta.wishes || []).filter(
-      (w) => !(String((w && w.name) || "").trim() === it.name && wl.dateOf(w) === it.date)
-    );
-    this._meta.wishes = wishes;
+    // 原子剔除：服务端按「名字 + 日期」定位并删这一条。
+    // 以前是整份数组 patch，双端同时操作会互相覆盖。
+    const match = it.date ? { name: it.name, date: it.date } : { name: it.name };
     try {
-      // 只 patch wishes，别用整份旧 meta 覆盖（余额由账本函数独占写）
-      await api.dp.patchChildMeta(this.data.childUserId, { wishes });
+      const list = await api.dp.mutateMetaArray(
+        this.data.childUserId,
+        "wishes",
+        "remove",
+        {},
+        match
+      );
+      this._meta.wishes = list || [];
       wx.showToast({ title: "已移出心愿单", icon: "none" });
       this.load();
     } catch (_e) {

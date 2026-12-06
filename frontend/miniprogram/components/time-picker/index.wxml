@@ -2,8 +2,18 @@
   <view class="tp-panel" catch:tap="noop">
     <view class="tp-head">
       <text class="tp-cancel" bind:tap="onCancel">取消</text>
-      <text class="tp-title">选择时间</text>
+      <text class="tp-title">{{title}}</text>
       <text class="tp-ok" bind:tap="onConfirm">确定</text>
+    </view>
+    <view wx:if="{{withDate}}" class="tp-date-row">
+      <picker mode="date" value="{{date}}" bindchange="onDateChange">
+        <view class="tp-date">📅 {{date}}</view>
+      </picker>
+      <view class="tp-quicks">
+        <view class="tp-quick" data-delta="-1" bind:tap="onQuick">昨天</view>
+        <view class="tp-quick" data-delta="0" bind:tap="onQuick">计划当天</view>
+        <view class="tp-quick" data-delta="1" bind:tap="onQuick">明天</view>
+      </view>
     </view>
     <picker-view class="tp-view" value="{{idx}}" bindchange="onPick">
       <picker-view-column>

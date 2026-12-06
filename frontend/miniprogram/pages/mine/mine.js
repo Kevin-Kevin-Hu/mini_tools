@@ -3,6 +3,7 @@ const api = require("../../utils/api");
 const auth = require("../../utils/auth");
 const activeChild = require("../../utils/activeChild");
 const { checkNickname } = require("../../utils/nickname");
+const guard = require("../../utils/accessGuard");
 
 Page({
   data: {
@@ -58,7 +59,8 @@ Page({
   },
 
   async joinFamily() {
-    const code = await this.ask("加入家庭", "输入 6 位家庭码");
+    // 新家庭码是 8 位，老家庭仍是 6 位 —— 文案不说死长度，两种都能输
+    const code = await this.ask("加入家庭", "输入家庭码");
     if (!code) return;
     const nickname = await this.askNickname();
     if (!nickname) return; // 昵称不合法已提示，中止加入
@@ -100,6 +102,8 @@ Page({
 
   goChildHome(e) {
     const id = e.currentTarget.dataset.id;
+    // 家长只能操作自己（含家庭）可见的孩子，别把 URL 里随手改的 id 带进全局
+    guard.assertChildManaged(id, (this.data.children || []).length ? this.data.children : null);
     // 点某个孩子进主页 = 切换全局当前孩子，后续页面都默认是 TA
     if (id) activeChild.set(id);
     wx.navigateTo({
@@ -109,6 +113,7 @@ Page({
 
   async renameChild(e) {
     const id = e.currentTarget.dataset.id;
+    guard.assertChildManaged(id, (this.data.children || []).length ? this.data.children : null);
     const cur = e.currentTarget.dataset.name;
     const name = await this.ask("改名", "输入新名字", cur);
     if (!name) return;
@@ -117,6 +122,7 @@ Page({
 
   async deleteChild(e) {
     const id = e.currentTarget.dataset.id;
+    guard.assertChildManaged(id, (this.data.children || []).length ? this.data.children : null);
     const name = e.currentTarget.dataset.name;
     const ok = await new Promise((r) =>
       wx.showModal({

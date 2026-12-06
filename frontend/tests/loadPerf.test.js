@@ -84,7 +84,7 @@ test("planDayFlags 只查 task_items 的 plan_date 与 status 两列，不拉任
       task_items: [
         {
           id: "t1",
-          child_user_id: "c1",
+          child_user_id: "ff482865-c0d8-4f0b-9a0e-46e825dba539",
           plan_date: "2026-11-18",
           status: "done",
           title: "机密标题",
@@ -92,7 +92,7 @@ test("planDayFlags 只查 task_items 的 plan_date 与 status 两列，不拉任
         },
         {
           id: "t2",
-          child_user_id: "c1",
+          child_user_id: "ff482865-c0d8-4f0b-9a0e-46e825dba539",
           plan_date: "2026-11-18",
           status: "pending",
           title: "另一条",
@@ -108,7 +108,7 @@ test("planDayFlags 只查 task_items 的 plan_date 与 status 两列，不拉任
     taskEventStore: {},
     goalApi: () => ({}),
   });
-  const rows = await api.dp.planDayFlags("c1");
+  const rows = await api.dp.planDayFlags("ff482865-c0d8-4f0b-9a0e-46e825dba539");
 
   assert.deepEqual(
     JSON.parse(JSON.stringify(calls.map((c) => c.cols))),
@@ -129,8 +129,18 @@ test("planDayFlags 只查传入的可见日期，不把孩子所有历史计划�
   const db = makeDb(
     {
       task_items: [
-        { id: "t1", child_user_id: "c1", plan_date: "2026-11-18", status: "pending" },
-        { id: "t2", child_user_id: "c1", plan_date: "2026-10-01", status: "pending" }, // 范围外
+        {
+          id: "t1",
+          child_user_id: "ff482865-c0d8-4f0b-9a0e-46e825dba539",
+          plan_date: "2026-11-18",
+          status: "pending",
+        },
+        {
+          id: "t2",
+          child_user_id: "ff482865-c0d8-4f0b-9a0e-46e825dba539",
+          plan_date: "2026-10-01",
+          status: "pending",
+        }, // 范围外
       ],
     },
     []
@@ -142,7 +152,7 @@ test("planDayFlags 只查传入的可见日期，不把孩子所有历史计划�
     taskEventStore: {},
     goalApi: () => ({}),
   });
-  const rows = await api.dp.planDayFlags("c1", ["2026-11-18"]);
+  const rows = await api.dp.planDayFlags("ff482865-c0d8-4f0b-9a0e-46e825dba539", ["2026-11-18"]);
   assert.deepEqual(
     JSON.parse(JSON.stringify(rows.map((r) => r.plan_date))),
     ["2026-11-18"],
@@ -216,8 +226,18 @@ test("planIdByDate 只按日期探 task_items 有没有任务，不拉任务正�
   const db = makeDb(
     {
       task_items: [
-        { id: "t1", child_user_id: "c1", plan_date: "2026-11-19", tid: "x" },
-        { id: "t2", child_user_id: "c1", plan_date: "2026-11-18", tid: "y" },
+        {
+          id: "t1",
+          child_user_id: "ff482865-c0d8-4f0b-9a0e-46e825dba539",
+          plan_date: "2026-11-19",
+          tid: "x",
+        },
+        {
+          id: "t2",
+          child_user_id: "ff482865-c0d8-4f0b-9a0e-46e825dba539",
+          plan_date: "2026-11-18",
+          tid: "y",
+        },
       ],
     },
     calls
@@ -229,7 +249,7 @@ test("planIdByDate 只按日期探 task_items 有没有任务，不拉任务正�
     taskEventStore: {},
     goalApi: () => ({}),
   });
-  const row = await api.dp.planIdByDate("c1", "2026-11-19");
+  const row = await api.dp.planIdByDate("ff482865-c0d8-4f0b-9a0e-46e825dba539", "2026-11-19");
   assert.equal(row.id, "2026-11-19", "日期即计划 id");
   assert.deepEqual(
     calls.map((c) => c.table),
@@ -241,7 +261,11 @@ test("planIdByDate 只按日期探 task_items 有没有任务，不拉任务正�
     ["plan_date"],
     "只取一列"
   );
-  assert.equal(await api.dp.planIdByDate("c1", "2026-11-20"), null, "当天没任务返回 null");
+  assert.equal(
+    await api.dp.planIdByDate("ff482865-c0d8-4f0b-9a0e-46e825dba539", "2026-11-20"),
+    null,
+    "当天没任务返回 null"
+  );
 });
 
 test("首页进每日计划复用登录态、只查当天计划 id，不再全量拉计划", () => {

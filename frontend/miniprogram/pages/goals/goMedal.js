@@ -9,9 +9,15 @@ async function prepare(page) {
   try {
     let meta = await api.dp.getChildMeta(page.data.curUserId);
     if (!medals.hasMedalList(meta)) {
+      // 原子种子：服务端只在数组为空时才写入（家长删光了不会被补回来）
       const seeded = medals.seedMedals(meta);
-      await api.dp.patchChildMeta(page.data.curUserId, { medals: seeded.medals });
-      meta = seeded;
+      const list = await api.dp.mutateMetaArray(
+        page.data.curUserId,
+        "medals",
+        "seed",
+        seeded.medals
+      );
+      meta = Object.assign({}, meta, { medals: list || seeded.medals });
     }
     page._badgeMeta = meta;
     page.setData({ medalList: medals.buildMedalList(meta), medalId: "" });
@@ -63,9 +69,17 @@ async function createCustom(page) {
     icon: icon ? Array.from(icon)[0] : "🏅",
   };
   const meta = page._badgeMeta || {};
-  const next = medals.addMedal(meta, item);
   try {
-    await api.dp.patchChildMeta(page.data.curUserId, { medals: next.medals });
+    // 原子追加：服务端按 id 幂等（同一枚不会重复进目录）。
+    // 以前是整份数组 patch，双端同时造勋章会互相覆盖。
+    const list = await api.dp.mutateMetaArray(
+      page.data.curUserId,
+      "medals",
+      "add",
+      item,
+      { id: item.id }
+    );
+    const next = Object.assign({}, meta, { medals: list || [] });
     page._badgeMeta = next;
     page.setData({ medalList: medals.buildMedalList(next), medalId: item.id });
     wx.showToast({ title: "勋章已造好", icon: "success" });

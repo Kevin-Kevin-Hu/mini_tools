@@ -374,3 +374,57 @@ test("store.serialize 落库字段：计时字段齐全且 done 影子字段同�
   assert.equal(json.started_at, null);
   assert.ok(json.finished_at > 0);
 });
+
+// ---- 时间组件编辑 + 跨天显示（2026-12-06）----
+
+test("改时间走组件：打开时带出计划日期与当前时刻，不手输、不落库", () => {
+  const p = makePage([task()]);
+  tm.manual(p, 0, "started_at");
+  assert.equal(p.data.timePickerVisible, true);
+  assert.equal(p.data.timePickerTitle, "设置开始时间");
+  assert.equal(p.data.timePickerField, "started_at");
+  assert.equal(p.data.timePickerBaseDate, "2026-11-14");
+  assert.match(p.data.timePickerValue, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
+  assert.equal(p._saves, 0, "只是打开面板，不写库");
+});
+
+test("跨天改时间：时间戳改写、MANUAL 事件追加、状态与积分不变，卡片带月日", () => {
+  const started = timing.transit(task(), "start", T0, "n1").task;
+  const done = timing.transit(started, "finish", T0 + 20 * MIN, "n2").task;
+  const p = makePage([done]);
+  sheet.openPanel(p, 0);
+  tm.manual(p, 0, "started_at");
+  const prevDay = new Date(2026, 10, 13, 21, 30, 0, 0).getTime();
+  tm.onTimePicked(p, { detail: { stamp: prevDay, value: "2026-11-13 21:30" } });
+  assert.equal(p.data.tasks[0].started_at, prevDay);
+  assert.equal(p.data.tasks[0].status, "done", "跨天只改时刻，任务仍在原计划里");
+  assert.equal(p.data.tasks[0].plan_date, undefined, "不往任务上塞日期字段");
+  assert.equal(p.data.tasks[0].events.length, 3, "追加一条 manual，不删历史");
+  assert.equal(p.data.tasks[0].events[2].type, "manual");
+  assert.equal(p.data.timePickerVisible, false, "成功后收起面板");
+  assert.deepEqual(p._deltas, [], "改时间不结算星星");
+  assert.ok(p.data.view[0].timeLineText.includes("11-13 21:30 开始"), "跨天卡片带月日");
+  assert.ok(p.data.view[0].timeLineText.includes("08:20 结束"), "同日结束仍只显示时刻");
+});
+
+test("时间先后校验：完成早于开始则不写入、不关面板", () => {
+  log.toasts.length = 0;
+  const started = timing.transit(task(), "start", T0, "n1").task;
+  const p = makePage([started]);
+  tm.manual(p, 0, "finished_at");
+  const tooEarly = new Date(2026, 10, 14, 7, 0, 0, 0).getTime();
+  tm.onTimePicked(p, { detail: { stamp: tooEarly } });
+  assert.equal(p.data.timePickerVisible, true, "让用户留在面板重选");
+  assert.equal(p.data.tasks[0].finished_at, null);
+  assert.equal(p.data.tasks[0].events.length, 1);
+  assert.ok(log.toasts.some((t) => t.includes("完成时间不能早于开始")));
+});
+
+test("取消时间面板：只关闭，不改任何任务字段", () => {
+  const p = makePage([task()]);
+  tm.manual(p, 0, "finished_at");
+  tm.onTimeCancel(p);
+  assert.equal(p.data.timePickerVisible, false);
+  assert.equal(p.data.tasks[0].finished_at, null);
+  assert.equal(p._starEvents.length, 0);
+});

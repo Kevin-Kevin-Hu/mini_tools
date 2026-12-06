@@ -5,6 +5,7 @@ const store = require("../../utils/taskEventStore");
 const logic = require("../../utils/dailyPlanLogic");
 const header = require("./dpHeader");
 const ledger = require("../../utils/starLedger");
+const dt = require("../../utils/datetime");
 
 const CAT_CLASS = { 学习: "cat-study", 兴趣: "cat-hobby", 生活: "cat-life" };
 const TICK_MS = 30000; // 进行中每 30 秒刷新一次已用时长，不做秒级重绘
@@ -12,11 +13,11 @@ const TICK_MS = 30000; // 进行中每 30 秒刷新一次已用时长，不做�
 // 生成任务列表视图：不再算自动排程，只把计时状态翻成 WXML 能直接绑定的字段。
 // goalTitles 是 goal_id → 目标名 的映射：任务卡上显示「🎯 应用题突破」，
 // 让孩子知道这条任务在推进哪个目标（这是目标系统唯一被日常感知到的出口）。
-function decorate(tasks, now, goalTitles, subjectFilters) {
+function decorate(tasks, now, goalTitles, subjectFilters, planDate) {
   const titles = goalTitles || {};
   const filters = logic.normalizeSubjectFilters(subjectFilters);
   const view = tasks.map((t, i) => {
-    const card = timing.cardOf(t, now);
+    const card = timing.cardOf(t, now, planDate);
     return {
       ...t,
       ...card,
@@ -69,7 +70,13 @@ function refresh(page) {
   const now = store.stamp();
   const tasks = page.data.tasks || [];
   const filters = logic.normalizeSubjectFilters(page.data.subjectFilters);
-  const view = decorate(tasks, now, page._goalTitles, filters);
+  const view = decorate(
+    tasks,
+    now,
+    page._goalTitles,
+    filters,
+    (page.data.plan || {}).plan_date
+  );
   const stats = statsOf(tasks, now);
   const visible = view.filter((v) => !v.hiddenBySubject).length;
   // 日期条 ✓ 要读当天的任务：把当前快照同步进缓存，否则勾完不即时更新
@@ -150,50 +157,52 @@ function stopTimers(page) {
 }
 
 // 修改开始 / 完成时间：已完成的任务也能随时改（用户 2026-11-14 要求）。
-// 用可编辑弹窗收 HH:MM，按计划当天构造本地时间戳；改完由 apply() 走原子事务，
+// 用专门的时间组件输入日期 + 时分，不再手输 HH:MM、也不再强行按计划当天拼时间。
+// 跨天只改实际时间戳，任务仍留在原来那天的计划里；改完由 apply() 走原子事务，
 // 事件 append-only 追加一条 manual，耗时从新时刻自动重算，不删历史。
 function manual(page, index, field) {
   const t = page.data.tasks[index];
   if (!t) return;
   const isStart = field === "started_at";
-  const label = isStart ? "开始" : "完成";
-  const cur = t[field] ? timing.fmtClock(t[field]) : timing.fmtClock(store.stamp());
-  wx.showModal({
-    title: `设置${label}时间`,
-    content: cur,
-    editable: true,
-    placeholderText: "如 18:30（按计划当天）",
-    success: (res) => {
-      if (!res.confirm) return;
-      const m = /^(\d{1,2}):(\d{2})$/.exec(String(res.content || "").trim());
-      if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) {
-        wx.showToast({ title: "请按 HH:MM 填写", icon: "none" });
-        return;
-      }
-      const d = String((page.data.plan || {}).plan_date || logic.todayStr()).split("-");
-      const at = new Date(
-        Number(d[0]),
-        Number(d[1]) - 1,
-        Number(d[2]),
-        Number(m[1]),
-        Number(m[2]),
-        0
-      ).getTime();
-      // 时间先后校验：完成不能早于开始，开始不能晚于完成
-      if (!isStart && t.started_at && at < t.started_at) {
-        wx.showToast({ title: "完成时间不能早于开始", icon: "none" });
-        return;
-      }
-      if (isStart && t.finished_at && at > t.finished_at) {
-        wx.showToast({ title: "开始时间不能晚于完成", icon: "none" });
-        return;
-      }
-      const patch = { [field]: at };
-      if (!apply(page, index, timing.ACTION.MANUAL, patch)) return;
-      page.syncSheet();
-      wx.showToast({ title: `已修改${label}时间`, icon: "success" });
-    },
+  const at = t[field] || store.stamp();
+  const baseDate = String((page.data.plan || {}).plan_date || logic.todayStr());
+  page.setData({
+    timePickerVisible: true,
+    timePickerIndex: index,
+    timePickerField: field,
+    timePickerTitle: `设置${isStart ? "开始" : "完成"}时间`,
+    timePickerBaseDate: baseDate,
+    timePickerValue: `${dt.dateOf(at) || baseDate} ${dt.clockOf(at)}`,
   });
+}
+
+function onTimeCancel(page) {
+  page.setData({ timePickerVisible: false });
+}
+
+// 组件只回传拼好的时间戳；先后校验与原子写入仍留在页面层，
+// 校验失败不关闭面板，让用户直接重选。
+function onTimePicked(page, e) {
+  const d = e.detail || {};
+  const index = page.data.timePickerIndex;
+  const field = page.data.timePickerField;
+  const at = Number(d.stamp);
+  if (!(index >= 0 && index < (page.data.tasks || []).length) || !at) return;
+  const t = page.data.tasks[index];
+  const isStart = field === "started_at";
+  if (!isStart && field !== "finished_at") return;
+  if (!isStart && t.started_at && at < t.started_at) {
+    wx.showToast({ title: "完成时间不能早于开始", icon: "none" });
+    return;
+  }
+  if (isStart && t.finished_at && at > t.finished_at) {
+    wx.showToast({ title: "开始时间不能晚于完成", icon: "none" });
+    return;
+  }
+  if (!apply(page, index, timing.ACTION.MANUAL, { [field]: at })) return;
+  onTimeCancel(page);
+  page.syncSheet();
+  wx.showToast({ title: `已修改${isStart ? "开始" : "完成"}时间`, icon: "success" });
 }
 
 module.exports = {
@@ -205,5 +214,7 @@ module.exports = {
   startTimers,
   stopTimers,
   manual,
+  onTimePicked,
+  onTimeCancel,
   TICK_MS,
 };

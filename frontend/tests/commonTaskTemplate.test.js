@@ -75,7 +75,7 @@ function makePage(common = [], tasks = []) {
       avaGridOpen: false,
       avatarOptions: [],
       planId: "plan-1",
-      userId: "u-1",
+      userId: "ff482865-c0d8-4f0b-9a0e-46e825dba539",
     },
     _goalTitles: {},
     setData(patch) {
@@ -213,7 +213,7 @@ test("保存新模板：写 common_tasks 全套字段，不碰 tasks / 积分", 
   assert.equal(await sheet.save(p), true);
   const insert = db.calls.filter((c) => c.op === "insert")[0];
   assert.deepEqual(plain(insert.body), {
-    child_user_id: "u-1",
+    child_user_id: "ff482865-c0d8-4f0b-9a0e-46e825dba539",
     title: "跳绳",
     detail: "",
     duration_min: 30,
@@ -302,10 +302,10 @@ test("孩子级隔离：commonTasks 按 child_user_id 过滤；无 uid 不发请
     },
   };
   const api = load("utils/api.js", { cloud: { cloud: { database: db } } });
-  await api.dp.commonTasks("child-A");
+  await api.dp.commonTasks("ff482865-c0d8-4f0b-9a0e-46e825dba539");
   assert.deepEqual(
     calls.filter((c) => c[0] === "eq"),
-    [["eq", "child_user_id", "child-A"]],
+    [["eq", "child_user_id", "ff482865-c0d8-4f0b-9a0e-46e825dba539"]],
     "只查当前孩子的模板"
   );
   calls.length = 0;

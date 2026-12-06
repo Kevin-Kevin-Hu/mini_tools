@@ -2,6 +2,7 @@
 // 不再需要手动 token；请求打到云固定网关 mp-api.app.workbuddy.host，规避网页域名拦截。
 const { cloud } = require("./cloud");
 const { checkNickname } = require("./nickname");
+const guard = require("./accessGuard");
 const timing = require("./taskTiming");
 const store = require("./taskEventStore");
 const buildGoalApi = require("./goalApi");
@@ -66,25 +67,32 @@ function toDbTask(t) {
 }
 
 // 读取/写入当前用户的 profile（家庭 + 昵称）
+// profiles.owner_id 上有唯一约束，用 upsert 一次搞定：
+// 「先查有没有、没有再插」在并发下会造出重复行（两个请求都查到「没有」）。
 async function upsertProfile(patch) {
-  const existing = await cloud.database.from("profiles").select("*").maybeSingle();
+  const body = patch || {};
+  const { error } = await cloud.database
+    .from("profiles")
+    .upsert(body, { onConflict: "owner_id" });
+  if (!error) return;
+  // 兜底：万一网关不支持 on_conflict，退回「有则改、无则插」（登录不能因此挂掉）
+  const existing = await cloud.database.from("profiles").select("id").maybeSingle();
   if (existing.data) {
-    const { error } = await cloud.database
-      .from("profiles")
-      .update(patch)
-      .eq("id", existing.data.id);
-    if (error) throw fail(error);
-  } else {
-    const { error } = await cloud.database.from("profiles").insert(patch);
-    if (error) throw fail(error);
+    const e2 = await cloud.database.from("profiles").update(body).eq("id", existing.data.id);
+    if (e2.error) throw fail(e2.error);
+    return;
   }
+  const e3 = await cloud.database.from("profiles").insert(body);
+  if (e3.error) throw fail(e3.error);
 }
 
 function genFamilyCode() {
-  // 6 位家庭码，排除易混淆字符 I/O/0/1
+  // 8 位家庭码，排除易混淆字符 I/O/0/1。
+  // 6 位只有 32^6 ≈ 10 亿种组合，撞码/被枚举的风险随用户数线性上升；
+  // 8 位是 32^8 ≈ 10^12 量级。已存在的 6 位码继续有效（加入时不校验长度）。
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   let s = "";
-  for (let i = 0; i < 6; i++) s += chars[Math.floor(Math.random() * chars.length)];
+  for (let i = 0; i < 8; i++) s += chars[Math.floor(Math.random() * chars.length)];
   return s;
 }
 
@@ -116,20 +124,30 @@ const mp = {
   async joinFamily(rawCode, nickname) {
     checkNickname(nickname); // 加入家庭同样必须设置昵称
     const code = (rawCode || "").toUpperCase();
+    // 家庭表已不再全表可读（families_read 全开策略已撤）。先写成员记录，
+    // 由 family_members.family_code → families.code 的外键校验家庭码是否存在；
+    // 成功后再读家庭信息——新 RLS 允许「已是该家庭成员」读自己家庭那一行。
+    await mp.addMember(code, nickname, "member");
     const { data, error } = await cloud.database
       .from("families")
-      .select("*")
+      .select("code,name")
       .eq("code", code)
       .maybeSingle();
-    if (error) throw fail(error);
-    if (!data) throw new Error("家庭码不存在");
-    await upsertProfile({
-      nickname,
-      family_code: data.code,
-      family_name: data.name,
-      role: "member",
-    });
-    await mp.addMember(data.code, nickname, "member");
+    if (error || !data) {
+      await mp.removeMember(code).catch(() => {});
+      throw error ? fail(error) : new Error("家庭码不存在");
+    }
+    try {
+      await upsertProfile({
+        nickname,
+        family_code: data.code,
+        family_name: data.name,
+        role: "member",
+      });
+    } catch (e) {
+      await mp.removeMember(code).catch(() => {});
+      throw e;
+    }
     return { code: data.code, name: data.name };
   },
   async renameFamily(name) {
@@ -188,7 +206,11 @@ const mp = {
       nickname: nickname || p.data.nickname || "家庭成员",
       role: role || "member",
     });
-    if (error) throw fail(error);
+    if (error) {
+      // 23503 = 外键校验失败 = 这个家庭码不存在（family_members.family_code → families.code）
+      if (error.code === "23503") throw new Error("家庭码不存在");
+      throw fail(error);
+    }
   },
   // 退出家庭：移除自己的成员记录
   async removeMember(familyCode) {
@@ -220,17 +242,19 @@ const dp = {
     return data[0];
   },
   async renameUser(id, name) {
+    guard.assertChildId(id);
     const { error } = await cloud.database.from("child_users").update({ name }).eq("id", id);
     if (error) throw fail(error);
   },
   async deleteUser(id) {
-    // task_items 直挂 child_user_id（已无 plans 中间层）：先清任务，再删孩子
-    await cloud.database.from("task_items").delete().eq("child_user_id", id);
-    const { error } = await cloud.database.from("child_users").delete().eq("id", id);
-    if (error) throw fail(error);
+    guard.assertChildId(id);
+    // 级联删除：任务 / 积分流水 / 目标 / 常用任务 / 孩子本人一次事务清干净。
+    // 以前只删 task_items + child_users，会在 goals / star_ledger 留下孤儿行。
+    return rpc("delete_child_cascade", { p_child_id: id });
   },
   // 读取孩子用户的 meta（stars 是账本派生缓存；礼物 / 心愿 / 头像仍在这里）。
   async getChildMeta(id) {
+    guard.assertChildId(id);
     const { data, error } = await cloud.database
       .from("child_users")
       .select("meta")
@@ -242,6 +266,7 @@ const dp = {
   // 只 patch 指定顶层字段：数据库侧 `meta || (patch - 'stars')`，
   // 既不会被旧快照整体覆盖，也禁止前端改 stars（余额只由账本函数写）。
   async patchChildMeta(id, patch) {
+    guard.assertChildId(id);
     return rpc("patch_child_meta", { p_child_id: id, p_patch: patch || {} });
   },
   // 兼容旧调用点：整份 meta 进来也只当 patch 用，并强制剔除 stars。
@@ -252,30 +277,12 @@ const dp = {
   },
   // 每日计划：task_items 直挂 child_user_id + plan_date，已无 plans 中间层。
   // 页面里的 planId 就是日期串（YYYY-MM-DD），plan 对象在前端现造，不为它单独建表。
-  async plans(childUserId) {
-    const { data, error } = await cloud.database
-      .from("task_items")
-      .select("*")
-      .eq("child_user_id", childUserId)
-      .order("plan_date", { ascending: false })
-      .order("ord", { ascending: true });
-    if (error) throw fail(error);
-    // 按日期分组：一个日期 = 一份「计划」（只有有任务的日期才算）
-    const byDate = {};
-    (data || []).forEach((r) => {
-      const d = r.plan_date || "";
-      (byDate[d] = byDate[d] || []).push(rowToTask(r));
-    });
-    return Object.keys(byDate).map((date) => ({
-      id: date,
-      plan_date: date,
-      child_user_id: childUserId,
-      tasks: byDate[date],
-    }));
-  },
+  // ⚠️ 刻意不提供「拉这个孩子所有天的任务」的全量接口：云端单次上限约 1000 行，
+  //    一次性全量拉会「静默少拉一截」。要查某一天用 taskItems / planIdByDate。
   // 首页入口：日期就是计划 id，不需要查库建计划；有任务才有「计划」概念。
   // 保留同名方法兼容调用点，返回统一形状（缺任务时返回 null 由调用方决定是否进编辑器）。
   async planIdByDate(childUserId, date) {
+    guard.assertChildId(childUserId);
     const { data, error } = await cloud.database
       .from("task_items")
       .select("plan_date")
@@ -286,6 +293,7 @@ const dp = {
     return (data || []).length ? { id: date, plan_date: date } : null;
   },
   async taskItems(childUserId, date) {
+    guard.assertChildId(childUserId);
     const { data, error } = await cloud.database
       .from("task_items")
       .select("*")
@@ -308,6 +316,7 @@ const dp = {
   // task_items 直挂日期后，一次查询就够：只取 plan_date / status 两列，不拉任务正文。
   // dates 传当前页面可见的日期；不传则全量。返回结构与 decorateDay/monthCells 对齐。
   async planDayFlags(childUserId, dates) {
+    guard.assertChildId(childUserId);
     let query = cloud.database
       .from("task_items")
       .select("plan_date, status")
@@ -324,10 +333,12 @@ const dp = {
   },
   // 空「计划」不再需要落库：日期即 id。保留同名方法给调用点，返回统一形状。
   async createPlan(childUserId, planDate) {
+    guard.assertChildId(childUserId);
     return { id: planDate, plan_date: planDate };
   },
   // 复制某天的任务到目标日：读源任务 → 换 tid / 清计时 / 清 goal_id → 整批 upsert。
   async copyPlan(childUserId, fromDate, planDate) {
+    guard.assertChildId(childUserId);
     const srcTasks = await dp.taskItems(childUserId, fromDate);
     // 复制的是「任务定义」，不是计时记录：新的一天全部回到待开始，
     // 清空起止时间/事件、重新生成 tid（否则新旧两天的计时挂同一条事件链）。
@@ -343,11 +354,13 @@ const dp = {
     await dp.saveTasks(childUserId, planDate, tasks);
   },
   async deletePlan(childUserId, planDate) {
+    guard.assertChildId(childUserId);
     return rpc("delete_day_tasks", { p_child_id: childUserId, p_plan_date: planDate });
   },
   // 整批保存（增删 / 拖动 / 普通编辑）：一个事务内按 tid upsert 单行。
   // 批量 upsert：只写传入的任务，绝不删除任何行。传空数组 = 什么都不做。
   async saveTasks(childUserId, date, tasks) {
+    guard.assertChildId(childUserId);
     return rpc("save_task_items", {
       p_child_id: childUserId,
       p_plan_date: date,
@@ -362,10 +375,12 @@ const dp = {
   },
   // 删除单条任务：唯一会删 task_items 的入口。删任务不撤星（积分账本 append-only）。
   async deleteTask(childUserId, date, tid) {
+    guard.assertChildId(childUserId);
     return rpc("delete_task_item", { p_child_id: childUserId, p_plan_date: date, p_tid: tid });
   },
   // 状态转换 / 补录 / 改奖励：任务行 + 积分流水 + 余额，一次请求一个事务。
   async applyStarEvent(a) {
+    guard.assertChildId(a && a.childId);
     return rpc("apply_star_event", {
       p_event_id: a.eventId,
       p_child_id: a.childId,
@@ -378,19 +393,40 @@ const dp = {
     });
   },
   // 兑换核销：函数内重读余额验 >= cost，扣星 + 写兑换记录同一事务。
+  // 兑换记录只传「本次这一条」（放进 p_ref.record），由服务端 append 到 meta.redeemed；
+  // 整份数组传上来会被后写的一端把先写的记录冲掉（并发覆盖）。
   async redeemGift(a) {
+    guard.assertChildId(a && a.childId);
+    const ref = Object.assign({}, a.ref || {});
+    if (a.record) ref.record = a.record;
     return rpc("redeem_gift", {
       p_event_id: a.eventId,
       p_child_id: a.childId,
       p_cost: a.cost,
-      p_redeemed: a.redeemed || [],
-      p_ref: a.ref || {},
+      p_redeemed: [],
+      p_ref: ref,
+    });
+  },
+  // meta 里的数组（wishes / medals / badges）一律走服务端原子变更：
+  // 整份数组 patch 在双端并发时会被后写的一端把先写的记录冲掉。
+  // op：add（按 match 幂等追加）/ upsert（按 match 替换）/ prepend（新在前、同 key 旧的剔除）
+  //     / remove（按 match 剔除）/ seed（仅当数组为空时写入）
+  async mutateMetaArray(childId, key, op, item, match, limit) {
+    guard.assertChildId(childId);
+    return rpc("mutate_meta_array", {
+      p_child_id: childId,
+      p_key: key,
+      p_op: op,
+      p_item: item === undefined || item === null ? {} : item,
+      p_match: match === undefined || match === null ? {} : match,
+      p_limit: limit || 0,
     });
   },
   // 常用任务
   // 模板是孩子级别的：没有 uid 时返回空，绝不退化成「查全部」串孩子
   async commonTasks(uid) {
     if (!uid) return [];
+    guard.assertChildId(uid);
     const { data, error } = await cloud.database
       .from("common_tasks")
       .select("*")

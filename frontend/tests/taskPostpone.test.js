@@ -59,12 +59,17 @@ function buildApi(db) {
 test("postponeTask：只发一次 postpone_task RPC，传齐 uid/日期/tid，不查建计划", async () => {
   const { db, calls } = makeRpc({ data: { moved: true, already: false, date: "2026-11-29" } });
   const api = buildApi(db);
-  const res = await api.postponeTask("c1", "2026-11-28", "t1", "2026-11-29");
+  const res = await api.postponeTask(
+    "ff482865-c0d8-4f0b-9a0e-46e825dba539",
+    "2026-11-28",
+    "t1",
+    "2026-11-29"
+  );
   assert.equal(res.moved, true);
   assert.equal(calls.length, 1, "只有一次往返");
   assert.equal(calls[0][0], "postpone_task");
   assert.deepEqual(JSON.parse(JSON.stringify(calls[0][1])), {
-    p_child_id: "c1",
+    p_child_id: "ff482865-c0d8-4f0b-9a0e-46e825dba539",
     p_from_date: "2026-11-28",
     p_tid: "t1",
     p_to_date: "2026-11-29",
@@ -74,7 +79,12 @@ test("postponeTask：只发一次 postpone_task RPC，传齐 uid/日期/tid，�
 test("postponeTask：幂等重放返回 already=true，前端照常移除本地这条", async () => {
   const { db } = makeRpc({ data: { moved: true, already: true, date: "2026-11-29" } });
   const api = buildApi(db);
-  const res = await api.postponeTask("c1", "2026-11-28", "t1", "2026-11-29");
+  const res = await api.postponeTask(
+    "ff482865-c0d8-4f0b-9a0e-46e825dba539",
+    "2026-11-28",
+    "t1",
+    "2026-11-29"
+  );
   assert.equal(res.already, true);
 });
 
@@ -82,7 +92,8 @@ test("postponeTask：RPC 报错（0 行/源任务不存在）必须透传，前�
   const { db } = makeRpc({ error: { message: "源任务不存在或已延后" } });
   const api = buildApi(db);
   await assert.rejects(
-    () => api.postponeTask("c1", "2026-11-28", "t1", "2026-11-29"),
+    () =>
+      api.postponeTask("ff482865-c0d8-4f0b-9a0e-46e825dba539", "2026-11-28", "t1", "2026-11-29"),
     /源任务不存在或已延后/
   );
 });

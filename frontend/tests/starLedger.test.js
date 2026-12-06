@@ -115,7 +115,7 @@ test("api.applyStarEvent：一次 rpc 传齐幂等键 / 完整任务 / delta，�
   const api = loadApi(calls);
   const res = await api.dp.applyStarEvent({
     eventId: "task:t1:finish:n1",
-    childId: "c1",
+    childId: "ff482865-c0d8-4f0b-9a0e-46e825dba539",
     planId: "p1",
     tid: "t1",
     task: T,
@@ -127,7 +127,7 @@ test("api.applyStarEvent：一次 rpc 传齐幂等键 / 完整任务 / delta，�
   assert.equal(calls[0][0], "apply_star_event");
   const a = calls[0][1];
   assert.equal(a.p_event_id, "task:t1:finish:n1");
-  assert.equal(a.p_child_id, "c1");
+  assert.equal(a.p_child_id, "ff482865-c0d8-4f0b-9a0e-46e825dba539");
   assert.equal(a.p_tid, "t1");
   assert.equal(a.p_delta, 1);
   assert.equal(a.p_kind, "earn");
@@ -139,10 +139,10 @@ test("api.applyStarEvent：一次 rpc 传齐幂等键 / 完整任务 / delta，�
 test("api.saveTasks 走 save_task_items，按 uid + 日期定位（task_items 直挂日期）", async () => {
   const calls = [];
   const api = loadApi(calls);
-  await api.dp.saveTasks("c1", "2026-11-29", [T]);
+  await api.dp.saveTasks("ff482865-c0d8-4f0b-9a0e-46e825dba539", "2026-11-29", [T]);
   assert.equal(calls.length, 1);
   assert.equal(calls[0][0], "save_task_items");
-  assert.equal(calls[0][1].p_child_id, "c1");
+  assert.equal(calls[0][1].p_child_id, "ff482865-c0d8-4f0b-9a0e-46e825dba539");
   assert.equal(calls[0][1].p_plan_date, "2026-11-29");
   assert.ok(Array.isArray(calls[0][1].p_items));
   assert.equal(calls[0][1].p_items[0].tid, "t1");
@@ -151,7 +151,11 @@ test("api.saveTasks 走 save_task_items，按 uid + 日期定位（task_items �
 test("api.updateChildMeta 剔除 stars 并只 patch：旧快照再也冲不掉余额", async () => {
   const calls = [];
   const api = loadApi(calls);
-  await api.dp.updateChildMeta("c1", { stars: 999, wishes: [], gifts: [] });
+  await api.dp.updateChildMeta("ff482865-c0d8-4f0b-9a0e-46e825dba539", {
+    stars: 999,
+    wishes: [],
+    gifts: [],
+  });
   assert.equal(calls.length, 1);
   assert.equal(calls[0][0], "patch_child_meta");
   assert.equal(calls[0][1].p_patch.stars, undefined, "stars 只能由账本函数写");
@@ -163,14 +167,18 @@ test("api.redeemGift 走 redeem_gift，兑换记录与扣星同一次调用", as
   const api = loadApi(calls);
   await api.dp.redeemGift({
     eventId: "redeem:icecream:z1",
-    childId: "c1",
+    childId: "ff482865-c0d8-4f0b-9a0e-46e825dba539",
     cost: 10,
-    redeemed: [{ giftId: "icecream", name: "冰淇淋" }],
+    record: { giftId: "icecream", name: "冰淇淋" },
+    ref: { giftId: "icecream", name: "冰淇淋" },
   });
   assert.equal(calls[0][0], "redeem_gift");
   assert.equal(calls[0][1].p_cost, 10);
-  assert.equal(calls[0][1].p_redeemed.length, 1);
   assert.equal(calls[0][1].p_event_id, "redeem:icecream:z1");
+  // 兑换记录只传「本次这一条」，由服务端 append 进 meta.redeemed。
+  // 整份数组传上来会被双端并发时后写的一端冲掉先写的记录。
+  assert.equal(calls[0][1].p_ref.record.name, "冰淇淋");
+  assert.equal(calls[0][1].p_redeemed.length, 0, "不再整份传兑换记录数组");
 });
 
 test("静态守卫：事务函数必须有行锁 + 幂等检查，且不再整体覆盖 plans.tasks", () => {

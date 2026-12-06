@@ -50,12 +50,15 @@ function reconcile(rows, meta) {
 }
 
 // RPC 返回统一解释：{ balance, applied, reason }
+// redeemed 是服务端 append 后的完整兑换记录数组（redeem_gift 才会带），
+// 交给调用方同步本地快照，免得自己拼一份和云端对不上。
 function resultOf(res) {
   const r = res || {};
   return {
     balance: typeof r.balance === "number" ? r.balance : null,
     applied: !!r.applied,
     reason: r.reason || "",
+    redeemed: Array.isArray(r.redeemed) ? r.redeemed : null,
   };
 }
 

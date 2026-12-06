@@ -3,12 +3,13 @@
 const api = require("../../utils/api");
 const logic = require("../../utils/dailyPlanLogic");
 
-// 取默认目标日期：拉该孩子的计划列表，今天被占了就顺延一天
+// 取默认目标日期：今天已经有计划就顺延一天。
+// 只探「这一天有没有任务」（limit 1），不再全量拉这个孩子所有天的任务正文。
 async function defaultDate(uid) {
   const today = logic.todayStr();
   try {
-    const plans = await api.dp.plans(uid);
-    if ((plans || []).some((p) => p.plan_date === today)) return logic.addDays(today, 1);
+    const hit = await api.dp.planIdByDate(uid, today);
+    if (hit) return logic.addDays(today, 1);
   } catch (_e) {
     /* 拉取失败按今天，后续确认时还会再查一次冲突 */
   }
@@ -33,13 +34,13 @@ function cancel(page) {
 async function confirmCopy(page) {
   const date = page.data.copyDate;
   if (!date) return;
-  let plans = [];
+  let occupied = null;
   try {
-    plans = await api.dp.plans(page.data.userId);
+    occupied = await api.dp.planIdByDate(page.data.userId, date);
   } catch (_e) {
     /* 查不到冲突也允许复制 */
   }
-  if ((plans || []).some((p) => p.plan_date === date)) {
+  if (occupied) {
     const ok = await new Promise((r) =>
       wx.showModal({
         title: "目标日期已有计划",

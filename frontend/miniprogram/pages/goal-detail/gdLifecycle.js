@@ -24,8 +24,18 @@ async function claimMedal(page) {
   try {
     const meta = await api.dp.getChildMeta(uid);
     const medal = goal.data && goal.data.medal;
-    const badges = medals.claimBadge(meta && meta.badges, goal, medal, page.data.today);
-    await api.dp.patchChildMeta(uid, { badges });
+    const badge = medals.claimBadge(meta && meta.badges, goal, medal, page.data.today);
+    // badge[0] 是本次要发的那枚（新的在前），服务端按 goalId 剔除旧记录后前插。
+    // 原子变更：以前是整份数组 patch，双端同时领会互相覆盖。
+    const list = await api.dp.mutateMetaArray(
+      uid,
+      "badges",
+      "prepend",
+      badge[0],
+      { goalId: String(goal.id) },
+      50
+    );
+    page._meta = Object.assign({}, meta, { badges: list || [] });
     await page.load();
     wx.showToast({ title: "勋章已领取 🏅", icon: "success" });
   } catch (e) {

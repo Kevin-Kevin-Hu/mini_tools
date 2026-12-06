@@ -8,6 +8,7 @@ const activeChild = require("../../utils/activeChild");
 const catalog = require("../../utils/gifts");
 const wl = require("../../utils/wishlist");
 const ledger = require("../../utils/starLedger");
+const guard = require("../../utils/accessGuard");
 
 // 自定义礼物时的 emoji 图标候选
 const GIFT_EMOJIS = [
@@ -58,7 +59,7 @@ Page({
   onLoad(query) {
     // 显式带 childUserId 的入口 = 切换全局当前孩子；没带就读全局
     if (query && query.childUserId) {
-      activeChild.set(decodeURIComponent(query.childUserId));
+      activeChild.set(guard.assertChildId(decodeURIComponent(query.childUserId)));
     }
     // 别处切了孩子就重载（自己入口 set 先于订阅，不会广播到自己）
     this._offChild = activeChild.subscribe(() => this.load());
@@ -138,7 +139,7 @@ Page({
     wx.navigateTo({ url: this.wishlistUrl() });
   },
 
-  // 点「想要」：没加过就写进 meta.wishes，然后进心愿单；加过就直接去看
+  // 点「想要」：没加过就原子追加进 meta.wishes，然后进心愿单；加过就直接去看
   async onWant(e) {
     const i = Number(e.currentTarget.dataset.i);
     const g = this.data.gifts[i];
@@ -146,18 +147,26 @@ Page({
     const name = String(g.name || "").trim();
     const wishes = (this._meta.wishes || []).slice();
     if (!wishes.some((w) => String((w && w.name) || "").trim() === name)) {
-      wishes.push({
+      const wish = {
         id: "wish-" + Date.now(),
         giftId: g.id,
         name,
         cost: g.cost,
         icon: g.icon,
         date: wl.todayStr(),
-      });
-      this._meta.wishes = wishes;
+      };
       try {
-        await api.dp.patchChildMeta(this.data.childUserId, { wishes });
-        this.setData({ wishCount: wishes.length });
+        // 原子追加：服务端按 name 幂等去重并 append。
+        // 以前是整份数组 patch，双端同时点会互相覆盖。
+        const list = await api.dp.mutateMetaArray(
+          this.data.childUserId,
+          "wishes",
+          "add",
+          wish,
+          { name }
+        );
+        this._meta.wishes = list || [];
+        this.setData({ wishCount: (this._meta.wishes || []).length });
         this.buildList();
       } catch (_e) {
         return wx.showToast({ title: "添加失败", icon: "none" });
@@ -181,20 +190,21 @@ Page({
       })
     );
     if (!ok) return;
-    const redeemed = (this._meta.redeemed || []).slice();
-    redeemed.push({
+    // 数据库函数内重读最新余额验 >= cost，扣星 + 写兑换记录 + 记流水同一事务；
+    // event_id 幂等，连点/重试不会重复扣。
+    // 兑换记录只传「本次这一条」，服务端 append 进 meta.redeemed —— 整份数组
+    // 传上来会被后写的一端把先写的记录冲掉（并发覆盖）。
+    const eventId = ledger.redeemIdOf(
+      g.id,
+      `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+    );
+    const record = {
       giftId: g.id,
       name: g.name,
       cost: g.cost,
       icon: g.icon || wl.FALLBACK_ICON,
       at: wl.nowStamp(),
-    });
-    // 数据库函数内重读最新余额验 >= cost，扣星 + 写兑换记录 + 记流水同一事务；
-    // event_id 幂等，连点/重试不会重复扣。
-    const eventId = ledger.redeemIdOf(
-      g.id,
-      `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
-    );
+    };
     this._redeeming = true;
     try {
       const r = ledger.resultOf(
@@ -202,7 +212,7 @@ Page({
           eventId,
           childId: this.data.childUserId,
           cost: g.cost,
-          redeemed,
+          record,
           ref: { giftId: g.id, name: g.name },
         })
       );
@@ -214,8 +224,9 @@ Page({
         this.load();
         return;
       }
-      this._meta.redeemed = redeemed;
-      this.setData({ stars: r.balance, gotCount: redeemed.length });
+      // 兑换记录以服务端返回的为准，本地不再自己拼一份
+      if (r.redeemed) this._meta.redeemed = r.redeemed;
+      this.setData({ stars: r.balance, gotCount: (this._meta.redeemed || []).length });
       wx.showToast({ title: `已得到 ${g.name}`, icon: "success" });
     } catch (_e) {
       wx.showToast({ title: "兑换失败，请重试", icon: "none" });

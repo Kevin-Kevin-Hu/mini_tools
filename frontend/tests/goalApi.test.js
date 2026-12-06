@@ -38,7 +38,8 @@ function makeDb(seed) {
       return { data: null, error: null };
     }
     if (ctx.single) return { data: hit[0] || null, error: null };
-    return { data: hit, error: null };
+    const rows = ctx.range ? hit.slice(ctx.range[0], ctx.range[1] + 1) : hit;
+    return { data: rows, error: null };
   };
   function from(table) {
     const ctx = {
@@ -49,6 +50,7 @@ function makeDb(seed) {
       patch: null,
       filters: [],
       single: false,
+      range: null,
     };
     const chain = {
       select(cols) {
@@ -81,6 +83,10 @@ function makeDb(seed) {
         return chain;
       },
       limit() {
+        return chain;
+      },
+      range(from, to) {
+        ctx.range = [from, to];
         return chain;
       },
       single() {
@@ -137,7 +143,7 @@ function makeApi(seed, dpCalls) {
 test("createGoal：补 child_user_id / created_by，多余字段一律不落库", async () => {
   const calls = [];
   const { api, db } = makeApi({ goals: [] }, calls);
-  const row = await api.createGoal("child-1", {
+  const row = await api.createGoal("ff482865-c0d8-4f0b-9a0e-46e825dba539", {
     title: "暑假数学",
     weight: 3,
     // 这三个必须被白名单挡掉：写了就等于能把行「送」给家庭外的人
@@ -146,7 +152,7 @@ test("createGoal：补 child_user_id / created_by，多余字段一律不落库"
     created_at: "1999-01-01",
     whatever: 1,
   });
-  assert.equal(row.child_user_id, "child-1");
+  assert.equal(row.child_user_id, "ff482865-c0d8-4f0b-9a0e-46e825dba539");
   assert.equal(row.created_by, "parent");
   assert.equal(row.title, "暑假数学");
   assert.equal(row.weight, 3);
@@ -157,8 +163,15 @@ test("createGoal：补 child_user_id / created_by，多余字段一律不落库"
 
 test("updateGoal：只写白名单字段，并带上 updated_at", async () => {
   const calls = [];
-  const { api, db } = makeApi({ goals: [{ id: "g1", title: "旧", weight: 1 }] }, calls);
-  await api.updateGoal("g1", { weight: 5, owner_id: "hacker", child_user_id: "other" });
+  const { api, db } = makeApi(
+    { goals: [{ id: "7c9e6679-7425-4de0-9445-473c4ad6c39a", title: "旧", weight: 1 }] },
+    calls
+  );
+  await api.updateGoal("7c9e6679-7425-4de0-9445-473c4ad6c39a", {
+    weight: 5,
+    owner_id: "hacker",
+    child_user_id: "other",
+  });
   const g = db.tables.goals[0];
   assert.equal(g.weight, 5);
   assert.equal(g.owner_id, undefined);
@@ -171,14 +184,27 @@ test("planByDate：当天有任务返回日期 id，没有返回 null", async ()
   const { api } = makeApi(
     {
       task_items: [
-        { id: "i1", child_user_id: "c1", plan_date: "2026-08-01", tid: "t1" },
-        { id: "i2", child_user_id: "c2", plan_date: "2026-08-01", tid: "t2" },
+        {
+          id: "i1",
+          child_user_id: "ff482865-c0d8-4f0b-9a0e-46e825dba539",
+          plan_date: "2026-08-01",
+          tid: "t1",
+        },
+        {
+          id: "i2",
+          child_user_id: "9d1a3c7e-6b52-4f18-8a9c-2e7b5d0f1a44",
+          plan_date: "2026-08-01",
+          tid: "t2",
+        },
       ],
     },
     calls
   );
-  assert.equal((await api.planByDate("c1", "2026-08-01")).id, "2026-08-01");
-  assert.equal(await api.planByDate("c1", "2026-08-02"), null);
+  assert.equal(
+    (await api.planByDate("ff482865-c0d8-4f0b-9a0e-46e825dba539", "2026-08-01")).id,
+    "2026-08-01"
+  );
+  assert.equal(await api.planByDate("ff482865-c0d8-4f0b-9a0e-46e825dba539", "2026-08-02"), null);
 });
 
 test("goalTasks：扁平返回并带 plan_date（任务直挂日期，不再联表 plans）", async () => {
@@ -188,15 +214,15 @@ test("goalTasks：扁平返回并带 plan_date（任务直挂日期，不再联�
       task_items: [
         {
           id: "i1",
-          child_user_id: "c1",
+          child_user_id: "ff482865-c0d8-4f0b-9a0e-46e825dba539",
           plan_date: "2026-08-01",
           tid: "t1",
           title: "口算",
-          data: { goal_id: "g1" },
+          data: { goal_id: "7c9e6679-7425-4de0-9445-473c4ad6c39a" },
         },
         {
           id: "i2",
-          child_user_id: "c1",
+          child_user_id: "ff482865-c0d8-4f0b-9a0e-46e825dba539",
           plan_date: "2026-08-02",
           tid: "t2",
           title: "应用题",
@@ -206,10 +232,10 @@ test("goalTasks：扁平返回并带 plan_date（任务直挂日期，不再联�
     },
     calls
   );
-  const list = await api.goalTasks("c1");
+  const list = await api.goalTasks("ff482865-c0d8-4f0b-9a0e-46e825dba539");
   assert.equal(list.length, 2);
   assert.equal(list[0].plan_date, "2026-08-01");
-  assert.equal(list[0].goal_id, "g1");
+  assert.equal(list[0].goal_id, "7c9e6679-7425-4de0-9445-473c4ad6c39a");
   assert.equal(list[1].plan_date, "2026-08-02");
   assert.equal(list[1].tid, "t2");
 });
@@ -218,34 +244,71 @@ test("goalTasks：一条任务都没有时返回空", async () => {
   const calls = [];
   const { api } = makeApi({ task_items: [] }, calls);
   // 注意：返回值来自 vm 沙箱，跨 realm 的数组不能用 deepEqual（原型不同）
-  const list = await api.goalTasks("c1");
+  const list = await api.goalTasks("ff482865-c0d8-4f0b-9a0e-46e825dba539");
   assert.equal(list.length, 0);
+});
+
+test("goalTasks：分页累加，超过一页也拉得全（云端单次上限约 1000 行）", async () => {
+  const calls = [];
+  // 501 条 = 两页（每页 500），模拟「一个月多一点的任务量」
+  const rows = [];
+  for (let i = 0; i < 501; i++) {
+    rows.push({
+      id: "i" + i,
+      child_user_id: "ff482865-c0d8-4f0b-9a0e-46e825dba539",
+      plan_date: "2026-08-01",
+      tid: "t" + i,
+      ord: i,
+      data: {},
+    });
+  }
+  const { api, db } = makeApi({ task_items: rows }, calls);
+  const list = await api.goalTasks("ff482865-c0d8-4f0b-9a0e-46e825dba539");
+  assert.equal(list.length, 501, "不能因为单次上限就少拉一截");
+  assert.equal(list[500].tid, "t500");
+  assert.ok(db.tables.task_items.length === 501);
 });
 
 test("appendTasks：日期即计划，直接读已有 + 新增整批 upsert，不建计划表", async () => {
   const calls = [];
   const { api } = makeApi({}, calls);
-  const planId = await api.appendTasks("c1", "2026-08-03", [
-    { tid: "n1", title: "口算 10 道", goal_id: "g1" },
-    { tid: "n2", title: "  ", goal_id: "g1" }, // 空标题被过滤
+  const planId = await api.appendTasks("ff482865-c0d8-4f0b-9a0e-46e825dba539", "2026-08-03", [
+    { tid: "n1", title: "口算 10 道", goal_id: "7c9e6679-7425-4de0-9445-473c4ad6c39a" },
+    { tid: "n2", title: "  ", goal_id: "7c9e6679-7425-4de0-9445-473c4ad6c39a" }, // 空标题被过滤
   ]);
   assert.equal(planId, "2026-08-03");
-  assert.deepEqual(calls[0], ["taskItems", "c1", "2026-08-03"]);
-  assert.deepEqual(calls[1], ["saveTasks", "c1", "2026-08-03", ["已有任务", "口算 10 道"]]);
+  assert.deepEqual(calls[0], ["taskItems", "ff482865-c0d8-4f0b-9a0e-46e825dba539", "2026-08-03"]);
+  assert.deepEqual(calls[1], [
+    "saveTasks",
+    "ff482865-c0d8-4f0b-9a0e-46e825dba539",
+    "2026-08-03",
+    ["已有任务", "口算 10 道"],
+  ]);
 });
 
 test("appendTasks：重复追加同一天也不建计划，仍只 upsert", async () => {
   const calls = [];
   const { api } = makeApi(
-    { task_items: [{ id: "i9", child_user_id: "c1", plan_date: "2026-08-03", tid: "t9" }] },
+    {
+      task_items: [
+        {
+          id: "i9",
+          child_user_id: "ff482865-c0d8-4f0b-9a0e-46e825dba539",
+          plan_date: "2026-08-03",
+          tid: "t9",
+        },
+      ],
+    },
     calls
   );
-  const planId = await api.appendTasks("c1", "2026-08-03", [{ tid: "n1", title: "读书" }]);
+  const planId = await api.appendTasks("ff482865-c0d8-4f0b-9a0e-46e825dba539", "2026-08-03", [
+    { tid: "n1", title: "读书" },
+  ]);
   assert.equal(planId, "2026-08-03");
   assert.equal(calls.filter((c) => c[0] === "createPlan").length, 0);
   assert.deepEqual(calls[calls.length - 1], [
     "saveTasks",
-    "c1",
+    "ff482865-c0d8-4f0b-9a0e-46e825dba539",
     "2026-08-03",
     ["已有任务", "读书"],
   ]);
@@ -254,20 +317,32 @@ test("appendTasks：重复追加同一天也不建计划，仍只 upsert", async
 test("appendTasks：全是空标题 → 什么都不做，返回 null", async () => {
   const calls = [];
   const { api } = makeApi({}, calls);
-  assert.equal(await api.appendTasks("c1", "2026-08-03", [{ title: " " }, null]), null);
+  assert.equal(
+    await api.appendTasks("ff482865-c0d8-4f0b-9a0e-46e825dba539", "2026-08-03", [
+      { title: " " },
+      null,
+    ]),
+    null
+  );
   assert.equal(calls.length, 0);
 });
 
 test("deleteGoal：只删目标本身（任务在 task_items 里不受影响）", async () => {
   const calls = [];
   const { api, db } = makeApi(
-    { goals: [{ id: "g1" }, { id: "g2" }], task_items: [{ id: "i1" }] },
+    {
+      goals: [
+        { id: "7c9e6679-7425-4de0-9445-473c4ad6c39a" },
+        { id: "8d0f7788-8536-4ef1-a556-584d5bd7d4ab" },
+      ],
+      task_items: [{ id: "i1" }],
+    },
     calls
   );
-  await api.deleteGoal("g1");
+  await api.deleteGoal("7c9e6679-7425-4de0-9445-473c4ad6c39a");
   assert.deepEqual(
     db.tables.goals.map((g) => g.id),
-    ["g2"]
+    ["8d0f7788-8536-4ef1-a556-584d5bd7d4ab"]
   );
   assert.equal(db.tables.task_items.length, 1);
 });

@@ -25,8 +25,8 @@ const apiStub = {
     async users() {
       calls.push(["users"]);
       return [
-        { id: "c1", name: "琪琪" },
-        { id: "c2", name: "豆豆" },
+        { id: "ff482865-c0d8-4f0b-9a0e-46e825dba539", name: "琪琪" },
+        { id: "9d1a3c7e-6b52-4f18-8a9c-2e7b5d0f1a44", name: "豆豆" },
       ];
     },
     async createUser(name) {
@@ -52,7 +52,7 @@ const wxStub = {
   },
   showToast() {},
   getStorageSync() {
-    return "c1";
+    return "ff482865-c0d8-4f0b-9a0e-46e825dba539";
   },
   removeStorageSync() {
     calls.push(["removeStorageSync"]);
@@ -131,9 +131,11 @@ test("mine.renameChild：带 id 改名，不改其它孩子", async () => {
   modals.length = 0;
   const p = minePage();
   await call("renameChild", p, {
-    currentTarget: { dataset: { id: "c2", name: "豆豆" } },
+    currentTarget: { dataset: { id: "9d1a3c7e-6b52-4f18-8a9c-2e7b5d0f1a44", name: "豆豆" } },
   });
-  assert.ok(calls.some((c) => c[0] === "renameUser" && c[1] === "c2"));
+  assert.ok(
+    calls.some((c) => c[0] === "renameUser" && c[1] === "9d1a3c7e-6b52-4f18-8a9c-2e7b5d0f1a44")
+  );
 });
 
 test("mine.deleteChild：取消二次确认不删；确认后删并清理 last_child 缓存", async () => {
@@ -142,7 +144,7 @@ test("mine.deleteChild：取消二次确认不删；确认后删并清理 last_c
   confirmDelete = false;
   const p = minePage();
   await call("deleteChild", p, {
-    currentTarget: { dataset: { id: "c1", name: "琪琪" } },
+    currentTarget: { dataset: { id: "ff482865-c0d8-4f0b-9a0e-46e825dba539", name: "琪琪" } },
   });
   assert.equal(modals[0].title, "删除孩子");
   assert.ok(modals[0].content.includes("琪琪"));
@@ -151,9 +153,11 @@ test("mine.deleteChild：取消二次确认不删；确认后删并清理 last_c
   calls.length = 0;
   confirmDelete = true;
   await call("deleteChild", minePage(), {
-    currentTarget: { dataset: { id: "c1", name: "琪琪" } },
+    currentTarget: { dataset: { id: "ff482865-c0d8-4f0b-9a0e-46e825dba539", name: "琪琪" } },
   });
-  assert.ok(calls.some((c) => c[0] === "deleteUser" && c[1] === "c1"));
+  assert.ok(
+    calls.some((c) => c[0] === "deleteUser" && c[1] === "ff482865-c0d8-4f0b-9a0e-46e825dba539")
+  );
   assert.ok(
     calls.some((c) => c[0] === "removeStorageSync"),
     "删掉当前孩子要清缓存"

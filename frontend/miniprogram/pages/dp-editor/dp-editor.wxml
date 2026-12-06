@@ -247,7 +247,7 @@
             <view wx:if="{{sheetTiming.canManualStart}}" class="act" hover-class="act-hover" bind:tap="manualStart">{{sheetTiming.manualStartLabel}}</view>
             <view wx:if="{{sheetTiming.canManualFinish}}" class="act" hover-class="act-hover" bind:tap="manualFinish">{{sheetTiming.manualFinishLabel}}</view>
           </view>
-          <view class="tm-note">已完成任务也可修改开始 / 完成时间，耗时会自动重算</view>
+          <view class="tm-note">已完成任务也可修改开始 / 完成时间（支持选日期），耗时自动重算</view>
         </view>
 
         <view class="ctl">
@@ -392,4 +392,15 @@
   </view>
 
   <canvas type="2d" id="printCanvas" class="print-canvas"></canvas>
+
+  <!-- 开始 / 完成时间编辑：日期 + 时分，支持跨天 -->
+  <time-picker
+    visible="{{timePickerVisible}}"
+    with-date="{{true}}"
+    value="{{timePickerValue}}"
+    base-date="{{timePickerBaseDate}}"
+    title="{{timePickerTitle}}"
+    bind:change="onTimePicked"
+    bind:cancel="onTimeCancel"
+  />
 </block>

@@ -5,6 +5,7 @@
 // 独立成文件：api.js 已接近 500 行守卫。
 const { dateMs, DAY_MS } = require("./goalDate");
 const timing = require("./taskTiming");
+const guard = require("./accessGuard");
 
 // "YYYY-MM-DD" → 明天；非法返回 null。UTC 运算规避本地时区把日子挪一天。
 function nextDate(dateStr) {
@@ -31,6 +32,7 @@ function buildPostponeApi({ cloud, fail }) {
     // 幂等：目标日已有同 tid 时返回 already=true，弱网重试不会二次挪动。
     async postponeTask(childUserId, fromDate, tid, toDate) {
       if (!childUserId || !fromDate || !tid || !toDate) throw new Error("延后参数不完整");
+      guard.assertChildId(childUserId);
       const res = await cloud.database.rpc("postpone_task", {
         p_child_id: childUserId,
         p_from_date: fromDate,

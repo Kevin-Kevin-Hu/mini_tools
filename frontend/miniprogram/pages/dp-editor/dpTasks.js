@@ -88,7 +88,7 @@ async function removeWithConfirm(page, e) {
     await page.enqueueWrite(async () => {
       await api.dp.deleteTask(uid, date, t.tid);
       deleted = true;
-    });
+    }, true);
     if (!deleted) return false;
   }
   remove(page, e);
