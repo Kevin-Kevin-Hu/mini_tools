@@ -153,6 +153,23 @@ const apiStub = {
       apiCalls.push(["patchChildMeta", uid, patch]);
       metaNow = { ...metaNow, ...patch };
     },
+    // 原子数组变更：服务端按 match 幂等地改 meta[key]，不整份覆盖
+    async mutateMetaArray(uid, key, op, item, match, limit) {
+      apiCalls.push(["mutateMetaArray", uid, key, op, item, match, limit]);
+      const arr = Array.isArray(metaNow[key]) ? metaNow[key].slice() : [];
+      if (op === "prepend") {
+        const rest = arr.filter((b) => !(b && b.goalId === match.goalId));
+        metaNow = { ...metaNow, [key]: [item, ...rest].slice(0, limit || 50) };
+      } else if (op === "add") {
+        const dup = arr.some((b) => b && b.id === match.id);
+        metaNow = { ...metaNow, [key]: dup ? arr : arr.concat([item]) };
+      } else if (op === "remove") {
+        metaNow = { ...metaNow, [key]: arr.filter((b) => !(b && b.name === match.name)) };
+      } else if (op === "seed" && !arr.length) {
+        metaNow = { ...metaNow, [key]: item };
+      }
+      return metaNow[key];
+    },
   },
 };
 const life = loadReal(
@@ -206,20 +223,26 @@ test("claimMedal：手动领取按目标 id 幂等，不碰积分，重复点不
   const p = lifePage();
   p.data.goal.data = { medal: { id: "read", name: "阅读之星", icon: "📖" } };
   await life.claimMedal(p);
-  const pm = apiCalls.filter((c) => c[0] === "patchChildMeta")[0];
-  assert.ok(pm, "领取写了 meta.badges");
-  const badges = plain(pm[2].badges);
+  const pm = apiCalls.filter((c) => c[0] === "mutateMetaArray")[0];
+  assert.ok(pm, "领取走了 mutate_meta_array（原子前插，不整份覆盖 meta.badges）");
+  assert.equal(pm[2], "badges", "改的是徽章数组");
+  assert.equal(pm[3], "prepend", "新的在前，旧的同目标剔除");
+  assert.equal(pm[5].goalId, "g1", "按目标 id 幂等");
+  assert.equal(pm[4].name, "阅读之星");
+  assert.equal(pm[4].stars, undefined, "领取不能顺手改积分");
+  assert.equal(
+    apiCalls.filter((c) => c[0] === "patchChildMeta").length,
+    0,
+    "不再用整份数组 patch 覆盖徽章"
+  );
+  const badges = plain(metaNow.badges);
   assert.equal(badges[0].goalId, "g1", "新勋章在前");
-  assert.equal(badges[0].name, "阅读之星");
-  assert.equal(pm[2].stars, undefined, "领取不能顺手改积分");
   assert.equal(badges.filter((b) => b.goalId === "g1").length, 1);
 
   // 重复点：meta 里已有 g1，再领只刷新不新增
   apiCalls.length = 0;
-  metaNow = { stars: 10, badges };
   await life.claimMedal(p);
-  const pm2 = apiCalls.filter((c) => c[0] === "patchChildMeta")[0];
-  assert.equal(plain(pm2[2].badges).filter((b) => b.goalId === "g1").length, 1, "重复领取不新增");
+  assert.equal(plain(metaNow.badges).filter((b) => b.goalId === "g1").length, 1, "重复领取不新增");
 });
 
 test("markDone：还有没做完的任务时确认文案要说清数量", async () => {
@@ -344,7 +367,7 @@ test("计划次数改成预置点选：三处入口都不再是手输 number 输
 test("徽章走 meta.badges，不新增表、不走 star_ledger", () => {
   const s = src("pages/goal-detail/gdLifecycle.js");
   assert.ok(s.includes("meta.badges") || s.includes(".badges"));
-  assert.ok(s.includes("patchChildMeta"));
+  assert.ok(s.includes("mutateMetaArray"), "徽章走原子数组变更，不整份覆盖 meta");
   assert.ok(!s.includes("star_ledger"), "目标达成不能直接写积分流水");
   assert.ok(!s.includes("applyStarEvent"), "目标达成不能直接加星");
 });
