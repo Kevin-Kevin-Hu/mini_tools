@@ -1,7 +1,8 @@
 // 会员等级的展示元数据与格式化（纯函数，供「我的」页与后续会员面板共用）。
-// 等级取值与服务端一致：free / diamond（scripts/mp_membership_quota.sql 的 quota_plans）。
+// 等级取值与服务端一致：free / bronze / diamond（scripts/mp_membership_quota.sql 的 quota_plans）。
 const LEVEL_META = {
   free: { name: "免费会员", icon: "🆓" },
+  bronze: { name: "青铜会员", icon: "🥉" },
   diamond: { name: "钻石会员", icon: "💎" },
 };
 const FALLBACK = LEVEL_META.free;
@@ -58,14 +59,14 @@ function planRows(plans) {
   });
   return PLAN_ORDER.filter((t) => by[t] && by[t].free).map((t) => {
     const f = by[t].free;
-    const d = by[t].diamond;
     const num = (p) => (p && p.per_period > 0 ? String(p.per_period) : "—");
     return {
       icon: QUOTA_META[t].icon,
       name: QUOTA_META[t].name,
       period: PERIOD_LABEL[f.period] || f.period,
       free: num(f),
-      diamond: num(d),
+      bronze: num(by[t].bronze),
+      diamond: num(by[t].diamond),
     };
   });
 }

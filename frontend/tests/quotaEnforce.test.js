@@ -106,12 +106,12 @@ test("notifyQuotaError：剥前缀弹升级引导，确认跳会员说明页", (
   const rpcLog = [];
   const wxLog = { modals: [], navs: [] };
   const q = loadQuotaApi(rpcLog, wxLog);
-  q.notifyQuotaError("额度不足：今日新建任务次数已用完（剩余 0），升级钻石会员每天 10 个");
+  q.notifyQuotaError("额度不足：今日新建任务次数已用完（剩余 0），升级青铜/钻石会员可获得更多额度");
   assert.equal(wxLog.modals.length, 1);
   assert.equal(wxLog.modals[0].title, "额度已用完");
   assert.equal(
     wxLog.modals[0].content,
-    "今日新建任务次数已用完（剩余 0），升级钻石会员每天 10 个",
+    "今日新建任务次数已用完（剩余 0），升级青铜/钻石会员可获得更多额度",
     "展示内容不带「额度不足：」前缀"
   );
   assert.equal(wxLog.modals[0].confirmText, "查看会员");

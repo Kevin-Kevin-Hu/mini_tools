@@ -90,7 +90,7 @@ BEGIN
         v_res := public.quota_consume(v_family, 'task', 1, 'task:' || r.tid, 'task', r.tid,
                    jsonb_build_object('child_id', p_child_id, 'date', p_plan_date));
         IF NOT COALESCE((v_res->>'applied')::boolean, false) THEN
-          RAISE EXCEPTION '额度不足：今日新建任务次数已用完（剩余 %），升级钻石会员每天 10 个',
+          RAISE EXCEPTION '额度不足：今日新建任务次数已用完（剩余 %），升级青铜/钻石会员可获得更多额度',
             COALESCE(v_res->>'balance', '0');
         END IF;
       END LOOP;
@@ -147,7 +147,7 @@ BEGIN
              NEW.id::text,
              jsonb_build_object('child_id', NEW.child_user_id, 'title', NEW.title));
   IF NOT COALESCE((v_res->>'applied')::boolean, false) THEN
-    RAISE EXCEPTION '额度不足：本月新建目标次数已用完（剩余 %），升级钻石会员每月 50 个',
+    RAISE EXCEPTION '额度不足：本月新建目标次数已用完（剩余 %），升级青铜/钻石会员可获得更多额度',
       COALESCE(v_res->>'balance', '0');
   END IF;
   RETURN NEW;

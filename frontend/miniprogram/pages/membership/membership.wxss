@@ -55,10 +55,14 @@
   font-weight: 400;
 }
 .t-col {
-  width: 150rpx;
+  width: 128rpx;
   text-align: center;
   font-size: 28rpx;
   flex: 0 0 auto;
+}
+.b-col {
+  color: #b0793f;
+  font-weight: 700;
 }
 .d-col {
   color: #7a5cf0;

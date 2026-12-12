@@ -149,18 +149,24 @@ USING (true);
 
 INSERT INTO public.quota_plans (level, quota_type, per_period, period) VALUES
   -- 免费会员：核心功能不受限，报告每月 1 份作转化入口，档案导出不开放
-  -- task=5/diamond=10 是测试值（2026-12-06 用户指定），上线前再调
+  -- task=5 是测试值（2026-12-06 用户指定），上线前再调
   ('free',    'task',     5,   'daily'),
   ('free',    'math_gen', 3,   'daily'),
   ('free',    'goal',     5,   'monthly'),
   ('free',    'report',   1,   'monthly'),
   ('free',    'archive',  0,   'monthly'),
-  -- 钻石会员：报告每周一报，目标/生成近似不限量，档案导出会员专属
-  ('diamond', 'task',     10,  'daily'),
-  ('diamond', 'math_gen', 30,  'daily'),
-  ('diamond', 'goal',     50,  'monthly'),
-  ('diamond', 'report',   12,  'monthly'),
-  ('diamond', 'archive',  10,  'monthly')
+  -- 青铜会员：即 2026-12-06 版钻石额度（2026-12-07 新增等级）
+  ('bronze',  'task',     10,  'daily'),
+  ('bronze',  'math_gen', 30,  'daily'),
+  ('bronze',  'goal',     50,  'monthly'),
+  ('bronze',  'report',   12,  'monthly'),
+  ('bronze',  'archive',  10,  'monthly'),
+  -- 钻石会员：2026-12-07 起为青铜的 5 倍
+  ('diamond', 'task',     50,  'daily'),
+  ('diamond', 'math_gen', 150, 'daily'),
+  ('diamond', 'goal',     250, 'monthly'),
+  ('diamond', 'report',   60,  'monthly'),
+  ('diamond', 'archive',  50,  'monthly')
 ON CONFLICT (level, quota_type) DO NOTHING;
 
 -- ---------- 6. 可信写入触发器（对标 star_ledger 的 ledger_trusted_write） ----------

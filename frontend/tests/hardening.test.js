@@ -136,7 +136,9 @@ test("额度不足：写失败走升级引导，普通失败仍走通用 toast",
   await writer.enqueue(
     p,
     async () => {
-      throw new Error("额度不足：今日新建任务次数已用完（剩余 0），升级钻石会员每天 10 个");
+      throw new Error(
+        "额度不足：今日新建任务次数已用完（剩余 0），升级青铜/钻石会员可获得更多额度"
+      );
     },
     true
   );

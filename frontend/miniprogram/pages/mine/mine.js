@@ -55,11 +55,24 @@ Page({
     wx.navigateTo({ url: "/pages/membership/membership" });
   },
 
-  // 管理员「添加会员」：购买链路未建，先支持家庭 owner 手动开通/续期钻石会员。
+  // 管理员「添加会员」：购买链路未建，先支持家庭 owner 手动开通/续期付费会员。
   // 服务端 grant_membership 校验调用者 role='owner'；续期从当前到期日顺延。
   async addMembership() {
     const fam = this.data.me && this.data.me.family;
     if (!fam || !fam.code) return;
+    const levels = [
+      { level: "bronze", name: "青铜会员" },
+      { level: "diamond", name: "钻石会员" },
+    ];
+    const lvIdx = await new Promise((r) =>
+      wx.showActionSheet({
+        itemList: levels.map((x) => x.name),
+        success: (x) => r(x.tapIndex),
+        fail: () => r(-1),
+      })
+    );
+    if (lvIdx < 0) return;
+    const picked = levels[lvIdx];
     const days = await new Promise((r) =>
       wx.showActionSheet({
         itemList: ["试用 7 天", "1 个月（30 天）", "3 个月（90 天）", "1 年（365 天）"],
@@ -71,7 +84,7 @@ Page({
     const ok = await new Promise((r) =>
       wx.showModal({
         title: "添加会员",
-        content: `为本家庭开通钻石会员 ${days} 天？全家共享权益，时长从当前到期日顺延。`,
+        content: `为本家庭开通${picked.name} ${days} 天？全家共享权益，时长从当前到期日顺延。`,
         success: (x) => r(!!x.confirm),
       })
     );
@@ -79,8 +92,8 @@ Page({
     // ref 幂等键：同一次操作弱网重放不会重复顺延
     const ref = `admin:${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     await this.run(async () => {
-      await quotaApi.grantMembership(fam.code, "diamond", days, "admin", ref);
-      wx.showToast({ title: "已开通钻石会员", icon: "success" });
+      await quotaApi.grantMembership(fam.code, picked.level, days, "admin", ref);
+      wx.showToast({ title: `已开通${picked.name}`, icon: "success" });
     });
   },
 

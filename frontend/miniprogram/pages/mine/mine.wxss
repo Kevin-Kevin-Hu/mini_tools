@@ -90,6 +90,11 @@
   color: #7a8499;
   flex: 0 0 auto;
 }
+.lv-badge.bronze {
+  background: linear-gradient(135deg, #fdf3e7 0%, #f9e9d2 100%);
+  color: #b0793f;
+  border: 1rpx solid #ecd3b0;
+}
 .lv-badge.diamond {
   background: linear-gradient(135deg, #e8ecff 0%, #f7e9ff 100%);
   color: #7a5cf0;

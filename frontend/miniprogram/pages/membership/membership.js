@@ -7,7 +7,7 @@ Page({
   data: {
     badge: null, // 会员等级徽章 {icon,name,active,sub}
     familyName: "",
-    planRows: [], // 权益对比行 [{icon,name,period,free,diamond}]
+    planRows: [], // 权益对比行 [{icon,name,period,free,bronze,diamond}]
     loaded: false,
   },
 
