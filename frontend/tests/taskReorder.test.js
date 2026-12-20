@@ -122,3 +122,30 @@ test("新建与复制标记成功重拉，人工拖动/删除重排不标记", (
   assert.match(drag, /page\.persistOrder\(\)/, "拖动不触发重拉");
   assert.ok(!/page\.persistOrder\(true\)/.test(drag), "拖动不能被服务端重排盖掉");
 });
+
+test("状态变更前端零感知：本地不写任务、不 refresh，靠重拉一次成型（防闪两条）", () => {
+  const timing = src("pages/dp-editor/dpTiming.js");
+  // needReload 为真时不能写本地 tasks：本地写入必须只在 !needReload 分支里
+  const localWrite = /if \(!needReload\) \{\s*page\.setData\(\{\s*tasks:/;
+  assert.match(timing, localWrite, "本地任务写入只能在补录(状态不变)分支");
+  // needReload 之前（状态变更路径）不得写本地任务 / refresh：
+  // refresh(page) 必须落在 if(!needReload) 块内，块外只能有 applyStarDelta(星星乐观)。
+  const applyBody = timing.slice(
+    timing.indexOf("function apply("),
+    timing.indexOf("function onCardBtn(")
+  );
+  const beforeGuard = applyBody.slice(0, applyBody.indexOf("if (!needReload)"));
+  assert.ok(!/refresh\(page\)/.test(beforeGuard), "状态变更走 RPC 前不得 refresh 本地视图");
+  assert.ok(!/setData\(/.test(beforeGuard), "状态变更走 RPC 前不得写本地 tasks");
+
+  // 浮层的三个状态变更操作改为关闭浮层，不再 sync 读旧 tasks
+  const sheet = src("pages/dp-editor/dpSheet.js");
+  for (const fn of ["finishDirect", "undoStart", "undoFinish"]) {
+    const body = sheet.slice(
+      sheet.indexOf(`function ${fn}(`),
+      sheet.indexOf(`function ${fn}(`) + 260
+    );
+    assert.match(body, /closePanel\(page\)/, `${fn} 状态变更后关闭浮层`);
+    assert.ok(!/sync\(page\)/.test(body), `${fn} 不得从旧 tasks sync 浮层`);
+  }
+});

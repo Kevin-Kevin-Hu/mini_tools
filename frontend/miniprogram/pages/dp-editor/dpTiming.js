@@ -106,14 +106,17 @@ function apply(page, index, action, patch) {
   const r = timing.transit(t, action, at, store.nonce(), patch);
   if (!r.ok) return false;
   const ev = r.task.events[r.task.events.length - 1];
-  page.setData({
-    tasks: page.data.tasks.map((x, i) => (i === index ? r.task : x)),
-  });
   if (r.starDelta) page.applyStarDelta(r.starDelta); // 仅本地乐观显示
-  refresh(page); // 内部已刷新日期条
-  // 只有状态真变了服务端才挪位，才需要成功重拉拿新顺序；
-  // 补录/manual、改奖励/adjust 状态不变，服务端不动顺序，不重拉（省一次往返）。
+  // 状态真变：服务端会挪位，前端不写本地任务、不 refresh，等成功重拉一次成型
+  // （旧位置一次、新位置一次会闪出两条同名任务）。
+  // 补录/manual 状态不变也不重拉，本地写一次才能看到新时刻。
   const needReload = t.status !== r.task.status;
+  if (!needReload) {
+    page.setData({
+      tasks: page.data.tasks.map((x, i) => (i === index ? r.task : x)),
+    });
+    refresh(page);
+  }
   // eventId 取事件自带 nonce：重试复用同一 payload，数据库侧按主键幂等
   page.applyStarEvent({
     eventId: ledger.eventIdOf(t.tid, ev),

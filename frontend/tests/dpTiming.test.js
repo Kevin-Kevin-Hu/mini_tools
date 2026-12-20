@@ -65,8 +65,19 @@ function makePage(tasks, extra = {}) {
     persistOrder() {
       this._saves += 1;
     },
-    applyStarEvent(payload) {
+    applyStarEvent(payload, reloadOnSuccess) {
       this._starEvents.push(payload); // 记录发给原子事务 RPC 的 payload
+      // 新契约：状态变更前端不写本地任务，靠重拉取回权威状态。
+      // 桩在这里模拟重拉：把 payload.task 写回对应位置并重算视图。
+      if (reloadOnSuccess) {
+        const i = this.data.tasks.findIndex((x) => x.tid === payload.tid);
+        if (i >= 0) {
+          const arr = [...this.data.tasks];
+          arr[i] = payload.task;
+          this.setData({ tasks: arr });
+          this.refresh();
+        }
+      }
     },
     openSheet(i) {
       this._opened = i;
@@ -350,7 +361,7 @@ test("直接完成（忘点开始）：未计时完成仍结算星星", () => {
   assert.equal(p.data.tasks[0].status, "done");
   assert.equal(p.data.tasks[0].started_at, null);
   assert.deepEqual(p._deltas, [4]);
-  assert.equal(p.data.sheetTiming.isDone, true);
+  assert.equal(p.data.sheetOpen, false, "状态变更后浮层关闭，等重拉显示权威顺序");
 });
 
 test("浮层计时信息：实际用时也是「xx时xx分」，与卡片口径一致", () => {

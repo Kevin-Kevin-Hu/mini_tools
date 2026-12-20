@@ -354,7 +354,7 @@ function move(page, e) {
 function finishDirect(page) {
   if (isCommonSheet(page)) return;
   tm.apply(page, page.data.sheetIndex, timing.ACTION.FINISH);
-  sync(page);
+  closePanel(page); // 状态变了等重拉显示权威顺序，不读本地旧 tasks
 }
 
 // 科目：选填项。没有「不设」按钮——再点一次已选科目就清空 subject，
@@ -402,12 +402,12 @@ function commitCustomIcon(page) {
 function undoStart(page) {
   if (isCommonSheet(page)) return;
   tm.apply(page, page.data.sheetIndex, timing.ACTION.UNDO_START);
-  sync(page);
+  closePanel(page); // 状态变了等重拉显示权威顺序，不读本地旧 tasks
 }
 function undoFinish(page) {
   if (isCommonSheet(page)) return;
   tm.apply(page, page.data.sheetIndex, timing.ACTION.UNDO_FINISH);
-  sync(page);
+  closePanel(page); // 状态变了等重拉显示权威顺序，不读本地旧 tasks
 }
 function manualStart(page) {
   if (isCommonSheet(page)) return;
