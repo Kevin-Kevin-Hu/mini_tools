@@ -219,9 +219,9 @@ function save(page) {
   // 每次点「保存」立即落库：新建插到中间改变了 ord 就整批定序，其余单条写。
   if (rewardViaRpc) return true;
   if (isNew && insertAt < page.data.tasks.length - 1) {
-    page.persistOrder();
+    page.persistOrder(true); // 新建插中间：服务端会挪位，重拉拿新顺序
   } else {
-    page.persist(isNew ? page.data.tasks.length - 1 : i);
+    page.persist(isNew ? page.data.tasks.length - 1 : i, isNew); // 仅新建重拉，编辑已有任务不重拉
   }
   return true;
 }

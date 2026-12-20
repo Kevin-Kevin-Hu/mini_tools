@@ -52,10 +52,11 @@ function page(planId) {
   };
 }
 
-test("每次写后都重拉且排在写队列尾部被 await：后续写不会与重拉并发", async () => {
+test("重拉按需：仅成功且标记要重拉时才拉，失败重拉由调用点决定，都在队列内 await", async () => {
   const events = [];
   const writer = loadWriter(events);
   const p = page("2026-12-01");
+  // job1 失败 + reloadOnFail=true → 失败重拉
   const c1 = writer.enqueue(
     p,
     async () => {
@@ -64,6 +65,7 @@ test("每次写后都重拉且排在写队列尾部被 await：后续写不会�
     },
     true
   );
+  // job2 成功但 reloadOnSuccess 缺省 → 不重拉（编辑标题等不动顺序的写）
   const c2 = writer.enqueue(
     p,
     async () => {
@@ -71,12 +73,22 @@ test("每次写后都重拉且排在写队列尾部被 await：后续写不会�
     },
     false
   );
+  // job3 成功且 reloadOnSuccess=true → 成功重拉（状态变更/新建）
+  const c3 = writer.enqueue(
+    p,
+    async () => {
+      events.push("job3");
+    },
+    false,
+    true
+  );
   await c1;
   await c2;
+  await c3;
   assert.deepEqual(
     events,
-    ["job1", ["plan", "u1", "2026-12-01"], "job2", ["plan", "u1", "2026-12-01"]],
-    "失败与成功都要重拉，且必须夹在写之间（不能发射后不管，也不能拖到队列最后）"
+    ["job1", ["plan", "u1", "2026-12-01"], "job2", "job3", ["plan", "u1", "2026-12-01"]],
+    "只有标记要重拉的写才拉，且夹在写之间被 await（不发射后不管、不拖到队列最后）"
   );
 });
 
@@ -163,10 +175,14 @@ test("编辑页：load 与 switchPlan 都用代号丢弃过期响应，写失败
   const s = src("pages/dp-editor/dp-editor.js");
   assert.match(s, /writer\.beginLoad\(this\)/, "拉数据要领代号");
   assert.match(s, /writer\.isStale\(this, gen\)/, "回来先校验代号，过期就丢弃");
-  // 写失败要重拉：单条保存与整批定序都要
-  const persist = s.slice(s.indexOf("persist(index)"), s.indexOf("onUnload()"));
-  assert.match(persist, /enqueueWrite\(async[\s\S]*?\}, true\);/, "persist 失败要重拉");
-  assert.match(persist, /persistOrder\(\)[\s\S]*?\}, true\);/, "persistOrder 失败要重拉");
+  // 写失败要重拉：单条保存与整批定序都要（第 2 参 reloadOnFail=true）
+  const persist = s.slice(s.indexOf("persist(index"), s.indexOf("onUnload()"));
+  assert.match(persist, /enqueueWrite\(async[\s\S]*?\}, true, reorder\);/, "persist 失败要重拉");
+  assert.match(
+    persist,
+    /persistOrder\(reorder\)[\s\S]*?\}, true, reorder\);/,
+    "persistOrder 失败要重拉"
+  );
   // persist 按 tid 认任务：队列等待期间数组可能移位，照下标写会写错行
   assert.match(persist, /findIndex\(\(x\) => x && x\.tid === tid\)/, "按 tid 找任务，不按下标");
 });
@@ -185,7 +201,7 @@ test("写队列实现独立成文件，且重拉被塞回队列（不是发射�
 // ---------- ③ 原子数组追加：心愿 / 勋章 / 徽章不许整份覆盖 ----------
 test("写入的目标日期在入队时就锁定：job 执行时页面已切天也不会写错计划", () => {
   const s = src("pages/dp-editor/dp-editor.js");
-  const persist = s.slice(s.indexOf("persist(index)"), s.indexOf("onUnload()"));
+  const persist = s.slice(s.indexOf("persist(index"), s.indexOf("onUnload()"));
   assert.match(persist, /const planId = this\.data\.planId;/, "入队时锁定日期");
   assert.ok(
     !/api\.dp\.saveTasks?\(this\.data\.userId, this\.data\.planId/.test(persist),

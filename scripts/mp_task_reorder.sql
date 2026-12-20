@@ -1,44 +1,50 @@
 -- =====================================================================
--- 任务排序：事件驱动的服务端挪位（2026-12-20）
+-- 任务排序：事件驱动的服务端挪位（2026-12-20，最终抽象版）
 --
 -- 规则（用户拍板）：
 --   三段固定次序：running（最上）→ pending（中间）→ done（最下）。
---   每次「任务发生状态变更 / 新建」时，当场把那一条挪到目标段：
---     start（pending→running）      → 最顶
---     finish（running→done）        → done 段最前（每次完成都排已完成最前 = 完成倒序）
---     undo（done/running→pending）  → 第一个 done 之前（pending 段末尾）
---     create（新建）                → 第一个 done 之前（pending 段末尾）
+--   除人工拖动外，任何状态变更都把变更对象插到「变更后状态所在组的第一位」：
+--     running → 列表最顶
+--     pending → 进行中之后、所有待办之前
+--     done    → 所有待办之后、其他已完成之前（完成倒序）
 --   其余任务的相对顺序一律不动，最后整段重编号 ord=0..n-1。
 --
--- 架构（用户明确要求）：
---   1. 一个统一函数 reorder_task(变更类型, 变更对象) 封装全部挪位逻辑；
---   2. 后端事件函数（apply_star_event / save_task_items）完成后自动调用它；
---   3. 前端零感知排序：只管「写成功后重拉」，顺序永远来自服务端 ord。
+-- 完全抽象（用户要求）：
+--   - apply_star_event 只判「状态是否变化」(IS DISTINCT FROM)，不枚举任何状态转换；
+--   - reorder_task 用状态组顺序数组算秩，插入点 = 第一个秩 ≥ 目标秩的其余任务位置，
+--     没有就末尾。加组/改组序只改 GROUP_ORDER 一处，不再写 if 分支。
 --
 -- 关键约束：
---   - 挪位触发由服务端比对「更新前后 status」自己判定，不信前端 action：
+--   - 服务端比对「更新前后 status」自己判定，不信前端 action：
 --     改奖励(kind=adjust)、补录时间(action=manual) 状态不变 → 绝不挪位。
---   - 并发挪位用 FOR UPDATE 把当天所有任务行锁住串行化；谁后调整谁生效。
+--   - 并发挪位用 FOR UPDATE 把当天任务行锁住串行；谁后调整谁生效。
 --   - 幂等：apply_star_event 重复事件直接返回，不重复挪位。
+--   - 人工拖动直接写 ord，不经过本脚本任何逻辑。
 --
 -- 执行：每条语句各自一次 exec_sql(mode=migrate)。
---   本脚本重建 apply_star_event（基于 mp_flat_plan.sql 的 text 日期版）
---   与 save_task_items（基于 mp_quota_enforce.sql 的额度门禁版），
---   务必两条都整体替换，不要只跑其中一条。
+--   因 reorder_task 参数名变更（p_event_type → p_target_status）不能 CREATE OR REPLACE，
+--   先 DROP 两个调用方函数，再 DROP reorder_task，然后依次重建三者。
 -- =====================================================================
 
--- ---------- 1. 统一挪位函数 ----------
+-- ---------- 0. 先 DROP 三个旧函数（重建前置） ----------
+DROP FUNCTION IF EXISTS public.apply_star_event(text, text, text, text, jsonb, integer, text, jsonb);
+DROP FUNCTION IF EXISTS public.save_task_items(text, text, jsonb);
+DROP FUNCTION IF EXISTS public.reorder_task(text, text, text, text);
+
+-- ---------- 1. 统一挪位函数（完全抽象） ----------
+-- p_target_status = 变更后的状态（running / pending / done）。
 -- 只改 ord，不改 status / 时间 / 积分；调用方负责先把 status 写好。
--- p_event_type 白名单：start / finish / undo_start / undo_finish / create。
 CREATE OR REPLACE FUNCTION public.reorder_task(
-  p_child_id   text,
-  p_plan_date  text,
-  p_tid        text,
-  p_event_type text
+  p_child_id       text,
+  p_plan_date      text,
+  p_tid            text,
+  p_target_status  text
 ) RETURNS void
 LANGUAGE plpgsql VOLATILE
 AS $function$
 DECLARE
+  GROUP_ORDER text[] := ARRAY['running', 'pending', 'done'];  -- 组序：只改这里
+  v_target_rank integer;
   v_tids      text[];
   v_statuses  text[];
   v_rest_tids text[] := '{}';
@@ -50,9 +56,8 @@ DECLARE
   v_ins       integer;
   v_i         integer;
 BEGIN
-  IF p_event_type NOT IN ('start', 'finish', 'undo_start', 'undo_finish', 'create') THEN
-    RETURN;
-  END IF;
+  v_target_rank := array_position(GROUP_ORDER, p_target_status);
+  IF v_target_rank IS NULL THEN RETURN; END IF;  -- 未知状态不挪
 
   -- 锁当天所有任务行：并发事件串行，第二个会看到第一个挪完的顺序
   PERFORM 1 FROM public.task_items
@@ -83,16 +88,15 @@ BEGIN
   END LOOP;
   v_m := COALESCE(array_length(v_rest_tids, 1), 0);
 
-  -- 算插入点（1-based，插到 v_ins 之前；= v_m+1 表示末尾）
-  IF p_event_type = 'start' THEN
-    v_ins := 1;  -- 进行中置顶
-  ELSE
-    -- finish / undo / create：插到第一个 done 之前；没有 done 就末尾
-    v_ins := v_m + 1;
-    FOR v_i IN 1..v_m LOOP
-      IF v_rest_st[v_i] = 'done' THEN v_ins := v_i; EXIT; END IF;
-    END LOOP;
-  END IF;
+  -- 抽象插入点：第一个「秩 ≥ 目标秩」的其余任务之前；没有就末尾。
+  -- running(1) → 秩全 ≥1 → 插到最顶；
+  -- pending(2) → 第一个 pending/done 之前；done(3) → 第一个 done 之前。
+  v_ins := v_m + 1;
+  FOR v_i IN 1..v_m LOOP
+    IF COALESCE(array_position(GROUP_ORDER, v_rest_st[v_i]), 0) >= v_target_rank THEN
+      v_ins := v_i; EXIT;
+    END IF;
+  END LOOP;
 
   -- 组装最终顺序并重编号 ord = 0..n-1
   v_final := COALESCE(v_rest_tids[1:v_ins-1], '{}'::text[])
@@ -108,12 +112,11 @@ $function$;
 REVOKE EXECUTE ON FUNCTION public.reorder_task(text, text, text, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.reorder_task(text, text, text, text) TO anon, authenticated;
 
--- ---------- 2. apply_star_event：状态更新后自动挪位 ----------
--- 基于线上真实版（pg_get_functiondef 回读，比 mp_flat_plan.sql 多了两行）：
+-- ---------- 2. apply_star_event：状态变化即按新状态归位 ----------
+-- 基于线上真实版（pg_get_functiondef 回读）：
 --   assert_child_access —— 越权防护，绝不能丢；
 --   set_config('app.ledger_write','1',true) —— 账本触发器守卫，漏掉则加分全失败。
--- 额外加「读旧状态 → 判事件 → 挪位」；child_users 行锁仍在幂等检查之前。
-DROP FUNCTION IF EXISTS public.apply_star_event(text, text, uuid, text, jsonb, integer, text, jsonb);
+-- 只判 IS DISTINCT FROM，不枚举任何状态转换。
 CREATE OR REPLACE FUNCTION public.apply_star_event(
   p_event_id text,
   p_child_id text,
@@ -131,7 +134,6 @@ DECLARE
   v_balance   integer;
   v_old_st    text;
   v_new_st    text;
-  v_move_type text;
 BEGIN
   -- 线上真实版就有：越权防护，重建时必须保留
   PERFORM public.assert_child_access(p_child_id, true);
@@ -161,17 +163,10 @@ BEGIN
    WHERE child_user_id = p_child_id AND plan_date = p_plan_date AND tid = p_tid;
   IF NOT FOUND THEN RAISE EXCEPTION 'task not found or not visible'; END IF;
 
-  -- 仅在状态真的变化时挪位；manual / adjust / 纯编辑都不动顺序
+  -- 完全抽象：只要状态变了，就按变更后状态归位；manual / adjust / 纯编辑不动
   v_new_st := COALESCE(p_task->>'status', 'pending');
   IF v_old_st IS DISTINCT FROM v_new_st THEN
-    IF     v_old_st = 'pending' AND v_new_st = 'running' THEN v_move_type := 'start';
-    ELSIF  v_old_st = 'running' AND v_new_st = 'done'    THEN v_move_type := 'finish';
-    ELSIF  v_old_st = 'done'    AND v_new_st = 'pending' THEN v_move_type := 'undo_finish';
-    ELSIF  v_old_st = 'running' AND v_new_st = 'pending' THEN v_move_type := 'undo_start';
-    END IF;
-  END IF;
-  IF v_move_type IS NOT NULL THEN
-    PERFORM public.reorder_task(p_child_id, p_plan_date, p_tid, v_move_type);
+    PERFORM public.reorder_task(p_child_id, p_plan_date, p_tid, v_new_st);
   END IF;
 
   v_balance := GREATEST(0, v_balance + COALESCE(p_delta, 0));
@@ -191,8 +186,8 @@ $function$;
 REVOKE EXECUTE ON FUNCTION public.apply_star_event(text, text, text, text, jsonb, integer, text, jsonb) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.apply_star_event(text, text, text, text, jsonb, integer, text, jsonb) TO anon, authenticated;
 
--- ---------- 3. save_task_items：新增行自动插到已完成之前 ----------
--- 基于 mp_quota_enforce.sql 的额度门禁版；额外收集新增 tid 并在 upsert 后挪位。
+-- ---------- 3. save_task_items：新增行按自身状态归位 ----------
+-- 基于 mp_quota_enforce.sql 的额度门禁版；额外收集新增 tid+status 并在 upsert 后归位。
 -- 已存在的行（改名/拖动/整批重写）不触发挪位，尊重手动排序。
 CREATE OR REPLACE FUNCTION public.save_task_items(
   p_child_id text, p_plan_date text, p_items jsonb
@@ -206,14 +201,16 @@ DECLARE
   v_res      jsonb;
   r          record;
   v_new_tids text[] := '{}';
-  v_tid      text;
+  v_new_sts  text[] := '{}';
+  v_i        integer;
 BEGIN
   v_rows := COALESCE(p_items, '[]'::jsonb);
 
-  -- 收集本次真正新增的 tid（额度门禁通道之外也要收，migrate 直写同样挪位）
+  -- 收集本次真正新增的 tid 及其状态（额度门禁通道之外也要收，migrate 直写同样归位）
   FOR r IN
     SELECT COALESCE(NULLIF(e.value->>'tid', ''),
-                    md5(p_child_id || ':' || p_plan_date || ':' || e.ordinality::text)) AS tid
+                    md5(p_child_id || ':' || p_plan_date || ':' || e.ordinality::text)) AS tid,
+           COALESCE(NULLIF(e.value->>'status', ''), 'pending') AS st
       FROM jsonb_array_elements(v_rows) WITH ORDINALITY AS e(value, ordinality)
   LOOP
     IF NOT EXISTS (
@@ -223,6 +220,7 @@ BEGIN
          AND ti.tid = r.tid
     ) THEN
       v_new_tids := array_append(v_new_tids, r.tid);
+      v_new_sts  := array_append(v_new_sts, r.st);
     END IF;
   END LOOP;
 
@@ -273,9 +271,9 @@ BEGIN
      subject = EXCLUDED.subject, data = EXCLUDED.data;
   GET DIAGNOSTICS v_cnt = ROW_COUNT;
 
-  -- 新增行插到「第一个已完成任务之前」；多条按传入顺序依次归位
-  FOREACH v_tid IN ARRAY v_new_tids LOOP
-    PERFORM public.reorder_task(p_child_id, p_plan_date, v_tid, 'create');
+  -- 新增行按「自身状态所在组第一位」归位；多条按传入顺序依次归位
+  FOR v_i IN 1..COALESCE(array_length(v_new_tids, 1), 0) LOOP
+    PERFORM public.reorder_task(p_child_id, p_plan_date, v_new_tids[v_i], v_new_sts[v_i]);
   END LOOP;
 
   RETURN v_cnt;
@@ -287,13 +285,14 @@ GRANT EXECUTE ON FUNCTION public.save_task_items(text, text, jsonb) TO anon, aut
 
 -- ---------- 4. 只读自检 ----------
 -- SELECT proname FROM pg_proc WHERE proname IN ('reorder_task','apply_star_event','save_task_items');
--- SELECT prosrc FROM pg_proc WHERE proname = 'apply_star_event' AND proargtypes::text LIKE '%25%'; -- 应含 reorder_task
--- SELECT prosrc FROM pg_proc WHERE proname = 'save_task_items'; -- 应含 quota_consume 与 reorder_task
--- 手工验证：新建任务应插在第一个已完成之前；完成任务应排到已完成段最前；
---           拖动排序后任务顺序应保持；改奖励/补录时间不应改变顺序。
+-- SELECT prosrc FROM pg_proc WHERE proname = 'reorder_task'; -- GROUP_ORDER 数组 + array_position 比较
+-- SELECT prosrc FROM pg_proc WHERE proname = 'apply_star_event'; -- IS DISTINCT FROM + reorder_task(..., v_new_st)
+-- SELECT prosrc FROM pg_proc WHERE proname = 'save_task_items'; -- quota_consume 与 reorder_task(..., v_new_sts[i])
+-- 手工验证：开始/撤销完成(变running)置顶；撤销开始/新建进待办组首；完成进已完成组首；
+--           拖动排序后保持；改奖励/补录时间不变顺序。
 
 -- ---------- 5. 回滚 ----------
--- 用 mp_flat_plan.sql 第 4 节恢复 apply_star_event；
+-- 用 mp_flat_plan.sql 第 4 节恢复 apply_star_event（注意补回线上真实版的两行安全逻辑）；
 -- 用 mp_quota_enforce.sql 第 2 节恢复 save_task_items；
 -- DROP FUNCTION IF EXISTS public.reorder_task(text, text, text, text);
 -- =====================================================================

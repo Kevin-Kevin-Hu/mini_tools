@@ -7,11 +7,12 @@
 //    解法：每次开始拉数据领一个自增代号（generation）；await 回来后若代号已被
 //    覆盖，说明期间又切过，这份响应直接丢弃，绝不 setData。
 //
-// ② 写后重拉要入队
-//    写后要重拉：成功时拿服务端事件函数排好的顺序（前端零感知排序），
-//    失败时回到云端真相。但重拉不能「发射后不管」：它若与后续写并发，
-//    可能读到写之前的旧数据，把界面盖回错误状态。所以重拉被塞回写队列尾部
-//    并被 await，后续写自动排在它后面。
+// ② 写后重拉要入队，且按需触发
+//    成功重拉只为「服务端会挪位」的变更（状态转换/新建）准备：拿服务端排好的顺序，
+//    前端零感知排序。改标题/奖励/补录/拖动/删除都不动顺序，不重拉，省一次网络往返。
+//    失败重拉（reloadOnFail）仍按调用点需要：失败时回到云端真相，避免界面与库不一致。
+//    重拉不能「发射后不管」：若与后续写并发，可能读到写之前的旧数据把界面盖回错误状态。
+//    所以重拉塞回写队列尾部并 await，后续写自动排在它后面。
 //
 // ③ 重拉认准「当时的那一天」
 //    写失败时页面可能已经切了天。重拉用失败那一刻的 planId / uid 快照，
@@ -56,8 +57,8 @@ async function reload(page, target) {
   }
 }
 
-// 写队列：job 串行执行；成功/失败都重拉（重拉在队列内被 await）
-function enqueue(page, job, reloadOnFail) {
+// 写队列：job 串行执行；重拉按需（成功仅状态变更类、失败按调用点要求），都在队列内 await
+function enqueue(page, job, reloadOnFail, reloadOnSuccess) {
   // 记住「这次写属于哪一天、哪个孩子」：重拉要按它来，
   // 不能按重拉那一刻的页面状态（那时可能已经切了天）。
   const target = { planId: page.data.planId, userId: page.data.userId };
@@ -65,9 +66,9 @@ function enqueue(page, job, reloadOnFail) {
   const chain = (page._writeChain || Promise.resolve())
     .then(async () => {
       const result = await job();
-      // 写成功后重拉：顺序由服务端事件函数统一调整，前端零感知排序。
-      // 重拉在队列内被 await，后续写自动排在它后面，不会读到旧数据。
-      await reload(page, target);
+      // 只有服务端会挪位的变更才成功重拉拿新顺序。改标题/奖励/拖动/删除不重拉，
+      // 省一次网络往返。重拉在队列内被 await，后续写自动排在它后面。
+      if (reloadOnSuccess) await reload(page, target);
       return result;
     })
     .catch((err) => {

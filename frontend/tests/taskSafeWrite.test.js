@@ -111,10 +111,10 @@ test("api.saveTasks 传空数组也不报错（纯 upsert 语义，空列表是�
 test("编辑页在任务加载完成前禁止任何保存（单条与定序都要拦）", () => {
   const s = src("pages/dp-editor/dp-editor.js");
   assert.ok(s.includes("this._tasksLoaded = false"), "load 开始要把标志置回 false");
-  const persist = s.slice(s.indexOf("persist(index)"), s.indexOf("onUnload()"));
+  const persist = s.slice(s.indexOf("persist(index"), s.indexOf("onUnload()"));
   assert.match(persist, /if \(!this\._tasksLoaded\) return/, "单条保存要拦加载前");
-  const g1 = persist.indexOf("persist(index)");
-  const g2 = persist.indexOf("persistOrder()", 1);
+  const g1 = persist.indexOf("persist(index");
+  const g2 = persist.indexOf("persistOrder(", 1);
   assert.ok(g1 >= 0 && g2 > g1, "persistOrder 也要在守卫段里");
   assert.match(persist.slice(g2), /if \(!this\._tasksLoaded\) return/, "定序保存同样要拦加载前");
   assert.match(s, /map\(\(t, i\) => \(\{ \.\.\.t, ord: i \}\)\)/);
@@ -154,7 +154,7 @@ test("dpTasks 每个改任务的操作都即时落库", () => {
   ["function dup(", "function remove(", "function move("].forEach((fn) => {
     const at = s.indexOf(fn);
     const body = s.slice(at, s.indexOf("\n}", at));
-    assert.match(body, /page\.persistOrder\(\)/, `${fn} 要即时定序落库`);
+    assert.match(body, /page\.persistOrder\((?:true)?\)/, `${fn} 要即时定序落库`);
   });
 });
 

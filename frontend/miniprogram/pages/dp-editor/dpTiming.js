@@ -111,6 +111,9 @@ function apply(page, index, action, patch) {
   });
   if (r.starDelta) page.applyStarDelta(r.starDelta); // 仅本地乐观显示
   refresh(page); // 内部已刷新日期条
+  // 只有状态真变了服务端才挪位，才需要成功重拉拿新顺序；
+  // 补录/manual、改奖励/adjust 状态不变，服务端不动顺序，不重拉（省一次往返）。
+  const needReload = t.status !== r.task.status;
   // eventId 取事件自带 nonce：重试复用同一 payload，数据库侧按主键幂等
   page.applyStarEvent({
     eventId: ledger.eventIdOf(t.tid, ev),
@@ -121,7 +124,7 @@ function apply(page, index, action, patch) {
     delta: r.starDelta || 0,
     kind: ledger.kindOf(action, r.starDelta),
     ref: { action, tid: t.tid, nonce: ev.nonce, at },
-  });
+  }, needReload);
   return true;
 }
 

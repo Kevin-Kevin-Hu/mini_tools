@@ -219,19 +219,20 @@ Page({
   saveStars() {
     return stars.save(this);
   },
-  // 状态转换 / 补录 / 改奖励：一次 RPC = 一个数据库事务
-  applyStarEvent(payload) {
+  // 状态转换/补录/改奖励：一次 RPC = 一个事务。reloadOnSuccess 只认状态真变化：
+  // 服务端仅此时挪位才需重拉；补录(manual)/改奖励(adjust) 状态不变不重拉。
+  applyStarEvent(payload, reloadOnSuccess) {
     return this.enqueueWrite(async () => {
       const res = await api.dp.applyStarEvent(payload);
       stars.showBalance(this, ledger.resultOf(res).balance);
       this.setData({ saveState: "saved" });
-    }, true);
+    }, true, reloadOnSuccess);
   },
   // 所有落库串行排队：状态 RPC 与整批保存不会互相拿旧快照覆盖。
   // job 必须「执行时」才读 this.data.tasks，不能提前快照。
-  // 失败要不要重拉由调用点决定；重拉在队列内被 await，不会和后续写并发。
-  enqueueWrite(job, reloadOnFail) {
-    return writer.enqueue(this, job, reloadOnFail);
+  // 失败要不要重拉由调用点决定；成功重拉只在服务端会挪位时开启（省网络往返）。
+  enqueueWrite(job, reloadOnFail, reloadOnSuccess) {
+    return writer.enqueue(this, job, reloadOnFail, reloadOnSuccess);
   },
 
   // ---------- 头部 ----------
@@ -440,8 +441,8 @@ Page({
   },
 
   // ---------- 保存：每次操作即时落库，没有防抖、没有离开兜底 ----------
-  // 单条编辑：把这一条立即 upsert。ord 取当前数组下标，顺序不会丢。
-  persist(index) {
+  // 单条编辑：立即 upsert，ord 取当前下标。reorder=true 仅新建（服务端挪位需重拉）。
+  persist(index, reorder) {
     if (!this._tasksLoaded) return;
     const t = this.data.tasks[index];
     if (!t || !t.tid) return;
@@ -459,11 +460,11 @@ Page({
       if (i < 0) return; // 已被删掉，别把它写回来
       await api.dp.saveTask(userId, planId, { ...list[i], ord: i });
       this.setData({ saveState: "saved" });
-    }, true);
+    }, true, reorder);
   },
-  // 增删 / 复制 / 拖动排序：一次操作涉及多条 ord，整批 upsert 重写 ord
-  // （纯 upsert 不删行，仍是一次操作一次落库，不是旧的「攒着整批覆盖」）。
-  persistOrder() {
+  // 增删/复制/拖动：整批 upsert 重写 ord。reorder=true 仅新增行（复制/常用任务）；
+  // 拖动/↑↓/删除重排不传，否则重拉会盖掉人工顺序。
+  persistOrder(reorder) {
     if (!this._tasksLoaded) return;
     const planId = this.data.planId;
     const userId = this.data.userId;
@@ -471,7 +472,7 @@ Page({
       const tasks = (this.data.tasks || []).map((t, i) => ({ ...t, ord: i }));
       await api.dp.saveTasks(userId, planId, tasks);
       this.setData({ saveState: "saved" });
-    }, true);
+    }, true, reorder);
   },
 
   onUnload() {

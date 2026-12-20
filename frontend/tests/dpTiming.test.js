@@ -322,7 +322,7 @@ test("页面守卫：没有 flushAll 兜底，未确认的新建草稿取消即�
   const js = fs.readFileSync(path.join(ROOT, "pages/dp-editor/dp-editor.js"), "utf8");
   assert.ok(!js.includes("flushAll"), "编辑已即时落库，不再有离开兜底整批写");
   assert.ok(
-    /persist\(index\)/.test(js) && /persistOrder\(\)/.test(js),
+    /persist\(index(?:, reorder)?\)/.test(js) && /persistOrder\((?:reorder)?\)/.test(js),
     "必须是即时单条 / 定序落库"
   );
   const wxml = fs.readFileSync(path.join(ROOT, "pages/dp-editor/dp-editor.wxml"), "utf8");

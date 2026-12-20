@@ -13,7 +13,7 @@ function insert(page, task) {
   if (!String((task && task.title) || "").trim()) return;
   page.setData({ tasks: [...page.data.tasks, task] });
   page.refresh();
-  page.persist(page.data.tasks.length - 1);
+  page.persist(page.data.tasks.length - 1, true); // 新建：服务端会挪位，成功后重拉拿新顺序
 }
 
 function addCustom(page) {
@@ -42,7 +42,7 @@ function dup(page, e) {
   arr.splice(i + 1, 0, freshCopy(arr[i]));
   page.setData({ tasks: arr });
   page.refresh();
-  page.persistOrder(); // 插入改变了后续所有 ord
+  page.persistOrder(true); // 复制=新 tid，服务端会挪位，重拉拿新顺序
 }
 
 // 越界保护。注意不能写成 i < 0 || i >= len：Number("abc") 得到 NaN，

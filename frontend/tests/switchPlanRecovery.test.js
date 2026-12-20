@@ -22,8 +22,8 @@ test("switchPlan 在 try 前置 false，catch 必须恢复 true", () => {
 });
 
 test("persist / persistOrder 仍保留加载前禁写守卫", () => {
-  const persist = src.slice(src.indexOf("  persist(index)"), src.indexOf("  persistOrder()"));
-  const order = src.slice(src.indexOf("  persistOrder()"), src.indexOf("  onUnload()"));
+  const persist = src.slice(src.indexOf("  persist(index"), src.indexOf("  persistOrder("));
+  const order = src.slice(src.indexOf("  persistOrder("), src.indexOf("  onUnload()"));
   assert.ok(persist.includes("if (!this._tasksLoaded) return"), "persist 禁写守卫被移除");
   assert.ok(order.includes("if (!this._tasksLoaded) return"), "persistOrder 禁写守卫被移除");
 });
