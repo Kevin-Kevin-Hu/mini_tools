@@ -52,7 +52,7 @@ function page(planId) {
   };
 }
 
-test("写失败后的重拉排在写队列尾部被 await：后续写不会与重拉并发", async () => {
+test("每次写后都重拉且排在写队列尾部被 await：后续写不会与重拉并发", async () => {
   const events = [];
   const writer = loadWriter(events);
   const p = page("2026-12-01");
@@ -75,8 +75,8 @@ test("写失败后的重拉排在写队列尾部被 await：后续写不会与�
   await c2;
   assert.deepEqual(
     events,
-    ["job1", ["plan", "u1", "2026-12-01"], "job2"],
-    "重拉必须夹在两个写之间（不能发射后不管，也不能拖到队列最后）"
+    ["job1", ["plan", "u1", "2026-12-01"], "job2", ["plan", "u1", "2026-12-01"]],
+    "失败与成功都要重拉，且必须夹在写之间（不能发射后不管，也不能拖到队列最后）"
   );
 });
 
